@@ -3,5 +3,5 @@
    (설치안내.md 참고) 따옴표와 쉼표는 지우지 마세요.
    비워 두면 구글 드라이브 저장과 캘린더 바로 등록 없이, 이 기기(브라우저)에만 저장됩니다. */
 window.PLANNER_CONFIG = {
-  GOOGLE_CLIENT_ID: ""
+  GOOGLE_CLIENT_ID: "772886473648-fdjonqo3e11uveijf86vju1f2ecd3rja.apps.googleusercontent.com"
 };
