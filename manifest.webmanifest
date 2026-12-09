@@ -1,0 +1,16 @@
+{
+  "name": "하루결 플래너",
+  "short_name": "하루결",
+  "description": "계획과 실제를 나란히 적는 디지털 플래너",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eaf0eb",
+  "theme_color": "#dfe9e2",
+  "lang": "ko",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
