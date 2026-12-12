@@ -892,6 +892,7 @@ app.addEventListener("click", async e => {
   S.docs = Object.assign({}, legacy || {}, fromIdb);
   if (legacy && IDB.db) { IDB.put(legacy && Object.fromEntries(Object.entries(legacy).filter(([k]) => !fromIdb[k]))); try { localStorage.removeItem(LS); } catch (e) {} }
   render();
+  const sp = $("#splash"); if (sp) setTimeout(() => { sp.classList.add("out"); setTimeout(() => sp.remove(), 600); }, Math.max(0, 650 - performance.now()));
   if ((window.__cfgErr || []).length) toast([...new Set(window.__cfgErr)].join(", ") + "에 오타가 있어 그 파일의 설정을 쓰지 못했어요. 따옴표·쉼표를 확인하세요.");
   else if (!window.PLANNER_DEFAULTS) toast("defaults.js를 읽지 못해 최소 기본값으로 실행 중이에요. 깃허브에 defaults.js가 올라갔는지 확인하세요.");
   if (live()) sync();
