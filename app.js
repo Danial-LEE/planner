@@ -2,6 +2,7 @@
    화면·기능을 바꾸려면 Claude에게 요청해 새 파일을 받아 덮어 올리세요. */
 (() => {
 'use strict';
+const VERSION = "v7", VDATE = "2026.12.12";
 
 /* =================================================================
    1. 설정 · 도우미
@@ -399,7 +400,8 @@ function coverView() {
       <div class="nm"><span>Name</span>${bi("cfg", "name", "")}</div>
       <div class="menu"><span class="k">Index</span>${menu.map(([k, n]) => `<button data-go="${k}">${n}</button>`).join("")}
       <div style="display:flex;gap:6px;margin-top:14px;letter-spacing:0">${["a", "b"].map(x => `<button class="cat ${v === x ? "on" : ""}" data-a="cv" data-v="${x}">${x === "a" ? "기본표지" : "추가표지"}</button>`).join("")}
-      <button class="cat" data-a="pick" data-p="cfg|cover.img" data-max="1600">내 이미지</button>${cv.img ? `<button class="cat" data-a="setv" data-p="cfg|cover.img" data-v="">기본 그림</button>` : ""}</div></div></div></div>`);
+      <button class="cat" data-a="pick" data-p="cfg|cover.img" data-max="1600">내 이미지</button>${cv.img ? `<button class="cat" data-a="setv" data-p="cfg|cover.img" data-v="">기본 그림</button>` : ""}</div>
+      <div class="ver">하루결 ${VERSION} · ${VDATE} 업데이트</div></div></div></div>`);
 }
 
 /* ---------- 주간 (세 페이지) ---------- */
@@ -592,7 +594,9 @@ const pickImage = cb => { pickCb = cb; $("#filepick").click(); };
    ================================================================= */
 const VIEWS = { cover: coverView, map: mapView, goal: goalView, vision: visionView, year: yearView, info: infoView, month: monthView, week: weekView, day: dayView, rtrack: rtrackView, rwish: rwishView, review: reviewView, note: noteView };
 const VNAME = { cover: "표지", map: "인덱스 · 맵", goal: "만다라트", vision: "비전보드", year: "연간", info: "사용법", month: "월간", week: "주간", day: "일간", rtrack: "리뷰 트래커", rwish: "Wish & rating", review: "리뷰", note: "노트" };
-function seg() { document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view)); }
+function seg() { const bs = [...document.querySelectorAll("#seg button")], i = bs.findIndex(b => b.dataset.v === S.view);
+  bs.forEach(b => b.classList.toggle("on", b.dataset.v === S.view)); const ind = $("#seg .ind");
+  if (ind) { if (i < 0) ind.style.opacity = 0; else { ind.style.opacity = 1; ind.style.width = bs[i].offsetWidth + "px"; ind.style.transform = `translateX(${bs[i].offsetLeft - 4}px)`; } } }
 function where() {
   const d = P(S.date);
   if (S.view === "week") { const m = mon(S.date); return `Week ${pad(isoWeek(m))} · ${md(m)}–${md(add(m, 6))}`; }
@@ -631,7 +635,7 @@ function layout() {
     ensureBucket(bucketOf("ink-" + ps.pid));
   });
 }
-let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { if (Math.abs(($("#app").clientWidth - 20) / 1440 - S.scale) > 0.01) layout(); }, 150); }).observe($("#app"));
+let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { seg(); if (Math.abs(($("#app").clientWidth - 20) / 1440 - S.scale) > 0.01) layout(); }, 150); }).observe($("#app"));
 const inkOf = (pid, make) => doc("ink-" + pid, make);
 function drawStroke(x, s) {
   const p = s.p; if (!p || p.length < 3) return;
@@ -852,7 +856,7 @@ function rcDlg(key) {
   if (D.q("#rdel")) D.q("#rdel").onclick = () => { delete cells[at]; touch(id); D.close(); render(true); };
 }
 function backupDlg() {
-  const D = dialog(`<h3>Backup<small>백업 · 복원</small></h3>
+  const D = dialog(`<h3>Backup<small>백업 · 복원 · 하루결 ${VERSION} (${VDATE})</small></h3>
     <p class="hint">${CLIENT_ID && live() ? "구글 드라이브에 자동 저장되고 있어요. 그래도 가끔 백업 파일을 받아 두면 안전해요." : "지금은 이 기기에만 저장돼요. 백업 파일을 받아 두세요."} 백업에는 손글씨와 사진도 들어 있어요.</p>
     <div class="btns"><button class="btn p" id="bdl">백업 파일 받기</button><label class="btn">백업 파일 불러오기<input type="file" id="bul" accept="application/json,.json" hidden></label></div>
     <div class="btns"><button class="btn" id="bsk">테마 바꾸기 (${S.skin})</button>${CLIENT_ID && live() ? `<button class="btn" id="blo">구글 연결 끊기</button>` : ""}<button class="btn" data-x>닫기</button></div>`);
@@ -951,12 +955,17 @@ app.addEventListener("click", async e => {
   S.docs = Object.assign({}, legacy || {}, fromIdb);
   if (legacy && IDB.db) { IDB.put(legacy && Object.fromEntries(Object.entries(legacy).filter(([k]) => !fromIdb[k]))); try { localStorage.removeItem(LS); } catch (e) {} }
   render();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(seg);
   const sp = $("#splash"); if (sp) setTimeout(() => { sp.classList.add("out"); setTimeout(() => sp.remove(), 600); }, Math.max(0, 650 - performance.now()));
   if ((window.__cfgErr || []).length) toast([...new Set(window.__cfgErr)].join(", ") + "에 오타가 있어 그 파일의 설정을 쓰지 못했어요. 따옴표·쉼표를 확인하세요.");
   else if (!window.PLANNER_DEFAULTS) toast("defaults.js를 읽지 못해 최소 기본값으로 실행 중이에요. 깃허브에 defaults.js가 올라갔는지 확인하세요.");
   if (live()) sync();
   setInterval(() => { if (!document.activeElement?.matches("input,textarea") && !ACT && (S.view === "week" || S.view === "day")) { document.querySelectorAll(".now").forEach(n => { const d = new Date(), m = d.getHours() * 60 + d.getMinutes(); n.style.top = (m - T0) / (T1 - T0) * 100 + "%"; }); } }, 60000);
-  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    const had = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !reloaded && !document.activeElement?.matches("input,textarea") && !ACT) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { r.update().catch(() => {}); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") r.update().catch(() => {}); }); }).catch(() => {});
+  }
   window.__planner = { S, G, PEN, sync, render };
 })();
 })();
