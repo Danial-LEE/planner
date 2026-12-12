@@ -695,7 +695,7 @@ function tapThrough(cx, cy) {
 document.addEventListener("pointerdown", e => {
   const paper = e.target.closest?.(".paper"); if (!paper) return;
   if (!PEN.on) {
-    if (e.pointerType === "pen" && SET.AUTO_PEN !== false) { e.preventDefault(); PEN.penSeen = true; if (PEN.tool === "sel") PEN.tool = "pen"; setPen(true); toast("펜 모드예요. 손가락으로 톡 누르면 글자를 입력할 수 있어요."); }
+    if (e.pointerType === "pen" && SET.AUTO_PEN !== false) { e.preventDefault(); PEN.penSeen = true; if (PEN.tool === "sel") PEN.tool = "pen"; setPen(true); }
     return;
   }
   const ps = PS.get(paper.dataset.pid); if (!ps) return;
