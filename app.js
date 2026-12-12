@@ -114,6 +114,18 @@ function move(fromK, t, toK) {
   touch("day-" + fromK); touch("day-" + toK);
 }
 const findTodo = (k, id) => day(k, true).todos.find(t => t.id === id);
+function delItem(k, list, id) {
+  const d = day(k, true), i = d[list].findIndex(x => x.id === id); if (i < 0) return false;
+  const [it] = d[list].splice(i, 1); touch("day-" + k); render(true);
+  toast(list === "todos" ? "할 일을 지웠어요." : "블록을 지웠어요.", () => { day(k, true)[list].splice(i, 0, it); touch("day-" + k); render(true); });
+  return true;
+}
+function unmove(k, id) {
+  const t = findTodo(k, id); if (!t || t.st !== "moved") return;
+  const to = t.to, d2 = day(to, true), j = d2.todos.findIndex(x => x.st === "open" && x.text === t.text && (x.from === k || x.from === t.from || !x.from));
+  if (j >= 0) { d2.todos.splice(j, 1); touch("day-" + to); }
+  t.st = "open"; delete t.to; touch("day-" + k); render(true); toast(`넘기기를 취소했어요${j >= 0 ? ` (${md(to)}에 옮겨진 것도 지웠어요)` : ""}.`);
+}
 
 /* =================================================================
    3. 구글 연결 (드라이브 저장 + 캘린더)
@@ -267,7 +279,8 @@ let toastT;
 function toast(msg, href, label) {
   document.querySelector(".toast")?.remove();
   const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
-  if (href) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = label || "열기"; t.append(a); }
+  if (typeof href === "function") { const b = document.createElement("button"); b.textContent = label || "되돌리기"; b.style.cssText = "color:#fff;font-weight:700;margin-left:10px;text-decoration:underline"; const fn = href; b.onclick = () => { t.remove(); fn(); }; t.append(b); href = "x"; }
+  else if (href) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = label || "열기"; t.append(a); }
   document.body.append(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), href ? 9000 : 3500);
 }
 function dialog(html) {
@@ -319,7 +332,7 @@ function todos(k, rows, withG) {
   for (const t of d.todos) {
     const st = t.st || "open";
     const tag = st === "moved" ? `<span class="x">→${md(t.to)}</span>` : t.from ? `<span class="x f" title="${esc(md(t.from))}부터 이어온 일">↻${t.n > 1 ? t.n : ""}</span>` : "";
-    h += `<div class="td ${st}" data-k="${k}" data-id="${esc(t.id)}"><button class="c" data-a="tg" aria-label="완료 표시" ${st === "moved" ? "disabled" : ""}></button><input value="${esc(t.text)}" data-todo ${st === "moved" ? "readonly" : ""}>${tag}${st === "open" ? `${withG ? gLink({ title: t.text, date: k }, "gi") : ""}<button class="mv" data-a="tm" title="다음 날로 넘기기">→</button>` : ""}</div>`;
+    h += `<div class="td ${st}" data-k="${k}" data-id="${esc(t.id)}"><button class="c" data-a="${st === "moved" ? "um" : "tg"}" title="${st === "moved" ? "넘기기 취소" : "완료"}" aria-label="${st === "moved" ? "넘기기 취소" : "완료 표시"}"></button><input value="${esc(t.text)}" data-todo ${st === "moved" ? "readonly" : ""}>${tag}${st === "open" ? `${withG ? gLink({ title: t.text, date: k }, "gi") : ""}<button class="mv" data-a="tm" title="다음 날로 넘기기">→</button>` : ""}<button class="del" data-a="td" title="지우기" aria-label="지우기">×</button></div>`;
   }
   for (let i = d.todos.length; i < Math.max(rows, d.todos.length + 1); i++) h += `<div class="td new"><span class="c"></span><input data-new="${k}" aria-label="할 일 추가"></div>`;
   return h;
@@ -652,6 +665,7 @@ function tools() {
   $("#tools").innerHTML = `<div class="g">${[["pen", "펜"], ["hl", "형광펜"], ["er", "지우개"], ["sel", "선택"]].map(([k, n]) => `<button data-t="${k}" class="${t === k ? "on" : ""}">${n}</button>`).join("")}</div>`
     + (t === "pen" || hl ? `<div class="g">${cols.map(c => `<button data-c="${esc(c)}" class="${c === cur ? "on" : ""}" aria-label="색"><span class="dot" style="background:${esc(c)}"></span></button>`).join("")}</div>
       <div class="g">${sizes.map(z => { const px = hl ? z * 0.8 : z * 3.2; return `<button data-z="${z}" class="${z === cz ? "on" : ""}" aria-label="굵기"><span class="sz" style="width:${px}px;height:${px}px;background:${hl ? esc(cur) : "#2f3431"}"></span></button>`; }).join("")}</div>` : "")
+    + (t === "er" ? `<div class="g"><span style="font-size:12px;color:var(--mute);padding:0 4px">톡: 할 일·블록 지우기</span><button data-t2="clr">이 페이지 손글씨 모두 지우기</button></div>` : "")
     + `<div class="g"><button data-t2="img">사진·스티커</button><button data-t2="undo" aria-label="되돌리기">↶</button><button data-t2="finger" class="${PEN.finger ? "on" : ""}">손가락 필기</button><button data-t2="done">완료</button></div>`;
 }
 $("#tools").addEventListener("click", e => {
@@ -663,6 +677,10 @@ $("#tools").addEventListener("click", e => {
   else if (b.dataset.t2 === "finger") PEN.finger = !PEN.finger;
   else if (b.dataset.t2 === "undo") { const pid = PEN.last, st = UNDO[pid]; if (!pid || !st || !st.length) { toast("되돌릴 필기가 없어요"); return; } const o = JSON.parse(st.pop()), d = inkOf(pid, true); d.s = o.s; d.st = o.st; touch("ink-" + pid); const ps = PS.get(pid); if (ps) { redraw(ps); drawStickers(ps); } }
   else if (b.dataset.t2 === "img") addSticker();
+  else if (b.dataset.t2 === "clr") { const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest?.(".paper") || document.querySelector(".paper"); if (!el) return; const pid = el.dataset.pid, d = inkOf(pid, true);
+    if (!d.s.length && !d.st.length) { toast("이 페이지에는 손글씨가 없어요."); return; }
+    const D = dialog(`<h3>Erase<small>이 페이지 손글씨 모두 지우기</small></h3><p class="hint">화면 가운데 페이지의 손글씨·형광펜·스티커를 모두 지워요. 지운 뒤 ↶로 되돌릴 수 있어요.</p><div class="btns"><button class="btn d" id="eok">모두 지우기</button><button class="btn" data-x>취소</button></div>`);
+    D.q("#eok").onclick = () => { pushUndo(pid); d.s = []; d.st = []; touch("ink-" + pid); const ps = PS.get(pid); if (ps) { redraw(ps); drawStickers(ps); } D.close(); }; }
   saveUI(); tools();
 });
 function addSticker() {
@@ -677,13 +695,24 @@ function addSticker() {
     toast("붙였어요. 끌어서 옮기고 ↘로 크기를 바꿔요.");
   });
 }
-function eraseAt(ps, x, y) {
-  const d = inkOf(ps.pid, true), r = 11, before = d.s.length;
-  d.s = d.s.filter(st => { const p = st.p, rr = r + (st.h ? st.w / 2 : st.w); for (let i = 0; i < p.length; i += 3) { if (Math.abs(p[i] - x) < rr && Math.abs(p[i + 1] - y) < rr) return false;
-      if (i >= 3) { const mx = (p[i] + p[i - 3]) / 2, my = (p[i + 1] + p[i - 2]) / 2; if (Math.abs(mx - x) < rr && Math.abs(my - y) < rr) return false; } } return true; });
+function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; let t = L ? ((px - ax) * dx + (py - ay) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); }
+function eraseAt(ps, x, y, px, py) {
+  const d = inkOf(ps.pid, true), before = d.s.length, ex0 = px ?? x, ey0 = py ?? y;
+  d.s = d.s.filter(st => { const p = st.p, rr = 14 + (st.h ? st.w / 2 : st.w);
+    if (p.length === 3) return segDist(p[0], p[1], ex0, ey0, x, y) > rr;
+    for (let i = 3; i < p.length; i += 3) { const ax = p[i - 3], ay = p[i - 2], bx = p[i], by = p[i + 1];
+      if (segDist(x, y, ax, ay, bx, by) <= rr || segDist(ex0, ey0, ax, ay, bx, by) <= rr || segDist((x + ex0) / 2, (y + ey0) / 2, ax, ay, bx, by) <= rr) return false; }
+    return true; });
   if (d.s.length !== before) { redraw(ps); return true; } return false;
 }
 function liveDraw() { if (!ACT || ACT.type !== "draw") return; const x = ACT.ps.live.getContext("2d"); x.clearRect(0, 0, PW, PH); drawStroke(x, ACT.st); ACT.raf = 0; }
+function eraseTyped(cx, cy) {
+  document.body.classList.remove("pen"); const el = document.elementFromPoint(cx, cy); document.body.classList.add("pen");
+  if (!el) return;
+  const row = el.closest(".td:not(.new)"); if (row) { delItem(row.dataset.k, "todos", row.dataset.id); return; }
+  const blk = el.closest(".blk[data-b]"); if (blk) { delItem(blk.closest("[data-lane]").dataset.k, blk.dataset.kind, blk.dataset.b); return; }
+  const hl = el.closest(".hlr input"); if (hl && hl.dataset.b) { const [id, path] = hl.dataset.b.split("|"), old = getPath(doc(id), path); if (!old) return; setPath(doc(id, true), path, ""); touch(id); render(true); toast("하이라이트를 지웠어요.", () => { setPath(doc(id, true), path, old); touch(id); render(true); }); }
+}
 function tapThrough(cx, cy) {
   document.body.classList.remove("pen");
   const el = document.elementFromPoint(cx, cy);
@@ -717,7 +746,7 @@ document.addEventListener("pointerdown", e => {
   if (e.pointerType === "touch" && (!PEN.finger || PEN.penSeen)) { ACT = { type: "pan", id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
   try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
   const [x, y] = toPaper(e, ps.base);
-  if (PEN.tool === "er") { pushUndo(ps.pid); ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y) }; return; }
+  if (PEN.tool === "er") { pushUndo(ps.pid); ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y), lx: x, ly: y, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
   const hl = PEN.tool === "hl", pr = e.pointerType === "pen" ? Math.round(Math.min(1, e.pressure || 0.5) * 9) : 5;
   ACT = { type: "draw", ps, id: e.pointerId, st: { c: hl ? PEN.hl : PEN.color, w: hl ? PEN.hw : PEN.size, h: hl ? 1 : 0, p: [r1(x), r1(y), pr] }, pen: e.pointerType === "pen" };
   liveDraw();
@@ -731,7 +760,7 @@ window.addEventListener("pointermove", e => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ce of (evs.length ? evs : [e])) {
     const [x, y] = toPaper(ce, ACT.ps.base);
-    if (ACT.type === "er") { ACT.ch = eraseAt(ACT.ps, x, y) || ACT.ch; continue; }
+    if (ACT.type === "er") { ACT.ch = eraseAt(ACT.ps, x, y, ACT.lx, ACT.ly) || ACT.ch; ACT.lx = x; ACT.ly = y; continue; }
     const p = ACT.st.p, lx = p[p.length - 3], ly = p[p.length - 2];
     if (Math.hypot(x - lx, y - ly) < 1.2) continue;
     p.push(r1(x), r1(y), ACT.pen ? Math.round(Math.min(1, ce.pressure || 0.5) * 9) : 5);
@@ -742,7 +771,9 @@ function endAct(e) {
   if (!ACT || e.pointerId !== ACT.id) return; const a = ACT; ACT = null;
   if (a.type === "pan") { if (e.type === "pointerup" && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 8 && Date.now() - a.t < 450) tapThrough(e.clientX, e.clientY); return; }
   if (a.type === "drag" || a.type === "rs") { touch("ink-" + a.ps.pid); return; }
-  if (a.type === "er") { if (a.ch) touch("ink-" + a.ps.pid); else UNDO[a.ps.pid]?.pop(); return; }
+  if (a.type === "er") { if (a.ch) { touch("ink-" + a.ps.pid); return; } UNDO[a.ps.pid]?.pop();
+    if (e.type === "pointerup" && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 10 && Date.now() - a.t < 500) eraseTyped(e.clientX, e.clientY);
+    return; }
   if (a.raf) cancelAnimationFrame(a.raf);
   a.ps.live.getContext("2d").clearRect(0, 0, PW, PH);
   pushUndo(a.ps.pid); inkOf(a.ps.pid, true).s.push(a.st); touch("ink-" + a.ps.pid); redraw(a.ps);
@@ -769,7 +800,7 @@ function blockDlg(k, kind, b, preStart) {
   q("#bok").onclick = () => { read(); put(); fin(); };
   q("#bt").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { read(); put(); fin(); } };
   if (q("#bdone")) q("#bdone").onclick = () => { read(); o.ok = !o.ok; put(); fin(); };
-  if (q("#bdel")) q("#bdel").onclick = () => { d[kind] = d[kind].filter(x => x.id !== o.id); fin(); };
+  if (q("#bdel")) q("#bdel").onclick = () => { D.close(); delItem(k, kind, o.id); };
   if (q("#bcp")) q("#bcp").onclick = () => { read(); o.ok = true; put(); d.act.push(Object.assign({}, o, { id: nid(), ok: false })); fin(); toast("fix 칸에 옮겼어요. 실제와 다르면 블록을 눌러 고쳐 주세요."); };
   q("#bg").onclick = async () => { read(); put(); fin(); const g = { title: o.t || "일정", date: k, start: m2s(o.s), end: m2s(o.e) };
     if (!(await calAdd(g))) toast("블록을 저장했어요. 캘린더에는 여기서 저장을 눌러 주세요 →", gUrl(g), "추가 화면 열기"); };
@@ -864,6 +895,8 @@ app.addEventListener("click", async e => {
   if (n.dataset.note) { S.note = n.dataset.note; saveUI(); render(); return; }
   if (n.dataset.rc) { rcDlg(n.dataset.rc); return; }
   const a = n.dataset.a, row = n.closest(".td");
+  if (a === "td") { delItem(row.dataset.k, "todos", row.dataset.id); return; }
+  if (a === "um") { unmove(row.dataset.k, row.dataset.id); return; }
   if (a === "tg") { const tt = findTodo(row.dataset.k, row.dataset.id); tt.st = tt.st === "done" ? "open" : "done"; touch("day-" + row.dataset.k); render(true); }
   else if (a === "tm") { const k = row.dataset.k; move(k, findTodo(k, row.dataset.id), add(k, 1)); render(true); toast(`${md(add(k, 1))}로 넘겼어요`); }
   else if (a === "carry") { const k = n.dataset.k, l = pending(k); l.forEach(([k2, tt]) => move(k2, tt, k)); render(true); toast(`${l.length}개를 ${md(k)}로 이어왔어요`); }
