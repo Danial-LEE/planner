@@ -2,7 +2,7 @@
    화면·기능을 바꾸려면 Claude에게 요청해 새 파일을 받아 덮어 올리세요. */
 (() => {
 'use strict';
-const VERSION = "v7", VDATE = "2026.12.12";
+const VERSION = "v8", VDATE = "2026.12.12";
 
 /* =================================================================
    1. 설정 · 도우미
@@ -432,7 +432,7 @@ function dayView() {
     : !Array.isArray(g) ? `<p class="hint" style="padding:0 12px">${g && g.err ? "일정을 불러오지 못했어요." : "불러오는 중…"}</p>`
     : g.length ? g.map((e, i) => `<div class="kd" style="font-size:12px"><span style="width:76px;color:var(--mute);font:400 10.5px var(--latin)">${e.all ? "all day" : esc(e.s + "–" + e.e)}</span><span style="flex:1">${esc(e.title)}</span>${e.all ? "" : `<button data-a="g2plan" data-i="${i}" style="color:var(--acc);font-size:11px;font-weight:700">plan에</button>`}</div>`).join("")
     : `<p class="hint" style="padding:0 12px">이날 구글 일정이 없어요.</p>`;
-  const old = S.docs["ink-" + k] && S.docs["ink-" + k].png ? `<img src="${esc(S.docs["ink-" + k].png)}" alt="" style="position:absolute;inset:24px 0 0;width:100%;opacity:.95;pointer-events:none">` : "";
+  const old = S.docs["ink-" + k] && S.docs["ink-" + k].png ? `<img class="oldink" data-old="ink-${k}" src="${esc(S.docs["ink-" + k].png)}" alt="" style="position:absolute;inset:24px 0 0;width:100%;opacity:.95;pointer-events:none">` : "";
   const side = ttl("Daily planner", `${dt.getFullYear()}.${pad(dt.getMonth() + 1)}`, `${MON_EN[dt.getMonth()].slice(0, 3)} ${dt.getDate()}`) + mini(k, "day")
     + (pend.length ? `<div class="carry" style="margin:4px 12px;padding:8px 10px;border:1px dashed var(--red);border-radius:8px;font-size:12px;display:flex;align-items:center;gap:8px"><span>지난 날 못 끝낸 일 <b>${pend.length}개</b></span><button class="cy" style="margin-left:auto;padding:4px 10px" data-a="carry" data-k="${k}">이어서 하기</button></div>` : "")
     + `<div style="border-top:1px solid var(--line)"><div class="lab"><em>calendar</em> 구글 캘린더</div>${gl}</div>`
@@ -596,7 +596,7 @@ const VIEWS = { cover: coverView, map: mapView, goal: goalView, vision: visionVi
 const VNAME = { cover: "표지", map: "인덱스 · 맵", goal: "만다라트", vision: "비전보드", year: "연간", info: "사용법", month: "월간", week: "주간", day: "일간", rtrack: "리뷰 트래커", rwish: "Wish & rating", review: "리뷰", note: "노트" };
 function seg() { const bs = [...document.querySelectorAll("#seg button")], i = bs.findIndex(b => b.dataset.v === S.view);
   bs.forEach(b => b.classList.toggle("on", b.dataset.v === S.view)); const ind = $("#seg .ind");
-  if (ind) { if (i < 0) ind.style.opacity = 0; else { ind.style.opacity = 1; ind.style.width = bs[i].offsetWidth + "px"; ind.style.transform = `translateX(${bs[i].offsetLeft - 4}px)`; } } }
+  if (ind) { if (i < 0) ind.style.opacity = 0; else { ind.style.opacity = 1; ind.style.width = bs[i].offsetWidth + "px"; ind.style.width = (bs[i].offsetWidth - 24) + "px"; ind.style.transform = `translateX(${bs[i].offsetLeft + 12}px)`; } } }
 function where() {
   const d = P(S.date);
   if (S.view === "week") { const m = mon(S.date); return `Week ${pad(isoWeek(m))} · ${md(m)}–${md(add(m, 6))}`; }
@@ -714,6 +714,14 @@ function eraseAt(ps, x, y, px, py) {
   if (d.s.length !== before) { redraw(ps); return true; } return false;
 }
 function liveDraw() { if (!ACT || ACT.type !== "draw") return; const x = ACT.ps.live.getContext("2d"); x.clearRect(0, 0, PW, PH); drawStroke(x, ACT.st); ACT.raf = 0; }
+/* 첫 버전에서 그림 한 장으로 저장된 손글씨 메모: 지우개가 지나가면 통째로 지우고 되돌리기 제공 */
+function eraseOld(e) {
+  const a = ACT; if (!a || !a.old || !a.oi) return; const r = a.old;
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  const id = a.oi.dataset.old, d = S.docs[id]; if (!d || !d.png) return;
+  const prev = d.png; d.png = ""; touch(id); a.oi.remove(); a.old = null; a.ch = true;
+  toast("예전 손글씨 메모를 지웠어요.", () => { S.docs[id].png = prev; touch(id); render(true); });
+}
 function eraseTyped(cx, cy) {
   document.body.classList.remove("pen"); const el = document.elementFromPoint(cx, cy); document.body.classList.add("pen");
   if (!el) return;
@@ -754,7 +762,10 @@ document.addEventListener("pointerdown", e => {
   if (e.pointerType === "touch" && (!PEN.finger || PEN.penSeen)) { ACT = { type: "pan", id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
   try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
   const [x, y] = toPaper(e, ps.base);
-  if (PEN.tool === "er") { pushUndo(ps.pid); ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y), lx: x, ly: y, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
+  const side = e.pointerType === "pen" && ((e.buttons & 32) || (e.buttons & 2));
+  if (PEN.tool === "er" || side) { pushUndo(ps.pid); const oi = ps.p.querySelector("img.oldink");
+    ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y), lx: x, ly: y, sx: e.clientX, sy: e.clientY, t: Date.now(), old: oi ? oi.getBoundingClientRect() : null, oi };
+    eraseOld(e); return; }
   const hl = PEN.tool === "hl", pr = e.pointerType === "pen" ? Math.round(Math.min(1, e.pressure || 0.5) * 9) : 5;
   ACT = { type: "draw", ps, t0: Date.now(), id: e.pointerId, st: { c: hl ? PEN.hl : PEN.color, w: hl ? PEN.hw : PEN.size, h: hl ? 1 : 0, p: [r1(x), r1(y), pr] }, pen: e.pointerType === "pen" };
   liveDraw();
@@ -768,7 +779,7 @@ window.addEventListener("pointermove", e => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ce of (evs.length ? evs : [e])) {
     const [x, y] = toPaper(ce, ACT.ps.base);
-    if (ACT.type === "er") { ACT.ch = eraseAt(ACT.ps, x, y, ACT.lx, ACT.ly) || ACT.ch; ACT.lx = x; ACT.ly = y; continue; }
+    if (ACT.type === "er") { ACT.ch = eraseAt(ACT.ps, x, y, ACT.lx, ACT.ly) || ACT.ch; ACT.lx = x; ACT.ly = y; eraseOld(ce); continue; }
     const p = ACT.st.p, lx = p[p.length - 3], ly = p[p.length - 2];
     if (Math.hypot(x - lx, y - ly) < 1.2) continue;
     p.push(r1(x), r1(y), ACT.pen ? Math.round(Math.min(1, ce.pressure || 0.5) * 9) : 5);

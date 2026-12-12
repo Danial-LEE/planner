@@ -1,6 +1,6 @@
 /* 오프라인에서도 플래너가 열리도록 파일을 보관합니다.
    인터넷이 되면 항상 깃허브의 최신 파일을 확인해 받아오므로, 파일을 고쳐 올리면 다음 실행 때 바로 반영됩니다. */
-const CACHE = "harugyeol-v7";
+const CACHE = "harugyeol-v8";
 const CORE = ["./", "index.html", "app.js", "defaults.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png", "apple-touch-icon.png"];
 const OPTIONAL = ["settings.js", "config.js"];
 self.addEventListener("install", e => {
