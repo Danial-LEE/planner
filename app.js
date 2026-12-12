@@ -245,7 +245,7 @@ async function gRange(k, n) {
     for (let i = 0; i < n; i++) S.gcal[add(k, i)] = [];
     for (const e of j.items || []) {
       if (e.status === "cancelled") continue; const s = e.start || {}, en = e.end || {};
-      const ev = { title: String(e.summary || "(제목 없음)"), all: !!s.date, s: s.dateTime ? hmOf(s.dateTime) : "", e: en.dateTime ? hmOf(en.dateTime) : "",
+      const ev = { id: String(e.id || ""), title: String(e.summary || "(제목 없음)"), all: !!s.date, s: s.dateTime ? hmOf(s.dateTime) : "", e: en.dateTime ? hmOf(en.dateTime) : "",
         sDay: s.dateTime ? K(new Date(s.dateTime)) : s.date, eDay: en.dateTime ? K(new Date(en.dateTime)) : add(en.date || s.date, -1) };
       for (let i = 0; i < n; i++) { const d = add(k, i); if (ev.sDay <= d && (ev.all ? ev.eDay >= d : (ev.eDay > d || (ev.eDay === d && ev.e > "00:00")))) S.gcal[d].push(ev); }
     }
@@ -266,7 +266,8 @@ async function calAdd(o) {
   const ev = { summary: o.title || "일정", description: "하루결 플래너에서 추가" };
   if (o.start) { const [ek, eh] = endOf(o.date, o.end); ev.start = { dateTime: `${o.date}T${o.start}:00`, timeZone: TZ }; ev.end = { dateTime: `${ek}T${eh}:00`, timeZone: TZ }; }
   else { ev.start = { date: o.date }; ev.end = { date: add(o.date, 1) }; }
-  try { await gf(CAL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev) }); toast(`구글 캘린더에 “${ev.summary}”을(를) 넣었어요`); S.gq = {}; delete S.gcal[o.date]; render(true); }
+  try { const r = await gf(CAL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(ev) }); const j = await r.json().catch(() => ({}));
+    toast(`구글 캘린더에 “${ev.summary}”을(를) 넣었어요`); S.gq = {}; delete S.gcal[o.date]; render(true); return j.id ? String(j.id) : true; }
   catch (e) { toast("캘린더에 바로 넣지 못했어요.", gUrl(o), "직접 추가하기"); }
   return true;
 }
@@ -341,7 +342,9 @@ function timeline(k) {
   const d = day(k), H = (T1 - T0) / 60, span = T1 - T0, tk = today();
   const pos = (s, e) => `top:${(s - T0) / span * 100}%;height:${Math.max(STEP, e - s) / span * 100}%`;
   const blk = (b, kind) => `<div class="blk ${b.e - b.s >= 90 ? "tall" : ""}" data-b="${esc(b.id)}" data-kind="${kind}" style="${pos(b.s, b.e)};background:${esc(b.c)}">${esc(b.t || "")}${b.ok ? `<span class="ok">✓</span>` : ""}</div>`;
-  const ev = Array.isArray(S.gcal[k]) ? S.gcal[k].filter(e => !e.all).map(e => { const s = Math.max(T0, e.sDay < k ? T0 : s2m(e.s)), en = Math.min(T1, e.eDay > k ? T1 : s2m(e.e)); return en > s ? `<div class="blk gev" style="${pos(s, en)}" title="구글 캘린더">${esc(e.title)}</div>` : ""; }).join("") : "";
+  const ev = Array.isArray(S.gcal[k]) ? S.gcal[k].map((e, gi) => { if (e.all) return ""; const s = Math.max(T0, e.sDay < k ? T0 : s2m(e.s)), en = Math.min(T1, e.eDay > k ? T1 : s2m(e.e));
+    if (en <= s || d.plan.some(b => b.t === e.title && Math.abs(b.s - s) < 60)) return "";
+    return `<div class="blk gev" data-gi="${gi}" data-k="${k}" style="${pos(s, en)}" title="구글 캘린더 일정">${esc(e.title)}<span class="gb">G</span></div>`; }).join("") : "";
   const nm = new Date(), nowM = nm.getHours() * 60 + nm.getMinutes();
   return `<div class="tl" style="--hh:${100 / H}%"><div class="hrs" style="display:grid;grid-template-rows:repeat(${H},1fr)">${Array.from({ length: H }, (_, i) => `<div>${((T0 / 60 + i) % 12) || 12}</div>`).join("")}</div>
     <div class="lane" data-lane="plan" data-k="${k}">${ev}${d.plan.map(b => blk(b, "plan")).join("")}</div><div class="lane fix" data-lane="act" data-k="${k}">${d.act.map(b => blk(b, "act")).join("")}</div>
@@ -589,6 +592,7 @@ const pickImage = cb => { pickCb = cb; $("#filepick").click(); };
    ================================================================= */
 const VIEWS = { cover: coverView, map: mapView, goal: goalView, vision: visionView, year: yearView, info: infoView, month: monthView, week: weekView, day: dayView, rtrack: rtrackView, rwish: rwishView, review: reviewView, note: noteView };
 const VNAME = { cover: "표지", map: "인덱스 · 맵", goal: "만다라트", vision: "비전보드", year: "연간", info: "사용법", month: "월간", week: "주간", day: "일간", rtrack: "리뷰 트래커", rwish: "Wish & rating", review: "리뷰", note: "노트" };
+function seg() { document.querySelectorAll("#seg button").forEach(b => b.classList.toggle("on", b.dataset.v === S.view)); }
 function where() {
   const d = P(S.date);
   if (S.view === "week") { const m = mon(S.date); return `Week ${pad(isoWeek(m))} · ${md(m)}–${md(add(m, 6))}`; }
@@ -600,7 +604,7 @@ function render(keep) {
   if (!VIEWS[S.view]) S.view = "week";
   const y = window.scrollY;
   $("#app").innerHTML = VIEWS[S.view]();
-  $("#where").textContent = where(); $("#jump").value = S.date; chip();
+  $("#where").textContent = where(); $("#jump").value = S.date; chip(); seg();
   layout();
   if (keep) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
@@ -748,7 +752,7 @@ document.addEventListener("pointerdown", e => {
   const [x, y] = toPaper(e, ps.base);
   if (PEN.tool === "er") { pushUndo(ps.pid); ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y), lx: x, ly: y, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
   const hl = PEN.tool === "hl", pr = e.pointerType === "pen" ? Math.round(Math.min(1, e.pressure || 0.5) * 9) : 5;
-  ACT = { type: "draw", ps, id: e.pointerId, st: { c: hl ? PEN.hl : PEN.color, w: hl ? PEN.hw : PEN.size, h: hl ? 1 : 0, p: [r1(x), r1(y), pr] }, pen: e.pointerType === "pen" };
+  ACT = { type: "draw", ps, t0: Date.now(), id: e.pointerId, st: { c: hl ? PEN.hl : PEN.color, w: hl ? PEN.hw : PEN.size, h: hl ? 1 : 0, p: [r1(x), r1(y), pr] }, pen: e.pointerType === "pen" };
   liveDraw();
 }, { passive: false });
 window.addEventListener("pointermove", e => {
@@ -776,6 +780,10 @@ function endAct(e) {
     return; }
   if (a.raf) cancelAnimationFrame(a.raf);
   a.ps.live.getContext("2d").clearRect(0, 0, PW, PH);
+  if (e.type === "pointerup" && a.st.p.length <= 6 && Date.now() - a.t0 < 350) {
+    document.body.classList.remove("pen"); const el = document.elementFromPoint(e.clientX, e.clientY); document.body.classList.add("pen");
+    if (el && el.closest(".blk,button,a,select,input[type=checkbox],.hc")) { tapThrough(e.clientX, e.clientY); return; }
+  }
   pushUndo(a.ps.pid); inkOf(a.ps.pid, true).s.push(a.st); touch("ink-" + a.ps.pid); redraw(a.ps);
 }
 window.addEventListener("pointerup", endAct); window.addEventListener("pointercancel", endAct);
@@ -800,10 +808,26 @@ function blockDlg(k, kind, b, preStart) {
   q("#bok").onclick = () => { read(); put(); fin(); };
   q("#bt").onkeydown = e => { if (e.key === "Enter" && !e.isComposing) { read(); put(); fin(); } };
   if (q("#bdone")) q("#bdone").onclick = () => { read(); o.ok = !o.ok; put(); fin(); };
-  if (q("#bdel")) q("#bdel").onclick = () => { D.close(); delItem(k, kind, o.id); };
+  if (q("#bdel")) q("#bdel").onclick = () => { D.close();
+    if (!o.gid || !calOn()) { delItem(k, kind, o.id); return; }
+    const C = dialog(`<h3>Delete<small>블록 지우기</small></h3><p class="hint">이 블록은 구글 캘린더에도 넣었던 일정이에요.</p><div class="btns"><button class="btn d" id="c2">캘린더에서도 지우기</button><button class="btn" id="c1">플래너에서만 지우기</button><button class="btn" data-x>취소</button></div>`);
+    C.q("#c1").onclick = () => { C.close(); delItem(k, kind, o.id); };
+    C.q("#c2").onclick = async () => { C.close(); try { await gf(`${CAL}/${encodeURIComponent(o.gid)}`, { method: "DELETE" }); } catch (err) { if (err.code !== 404 && err.code !== 410) toast("캘린더 일정은 지우지 못했어요."); } S.gq = {}; delete S.gcal[k]; delItem(k, kind, o.id); }; };
   if (q("#bcp")) q("#bcp").onclick = () => { read(); o.ok = true; put(); d.act.push(Object.assign({}, o, { id: nid(), ok: false })); fin(); toast("fix 칸에 옮겼어요. 실제와 다르면 블록을 눌러 고쳐 주세요."); };
   q("#bg").onclick = async () => { read(); put(); fin(); const g = { title: o.t || "일정", date: k, start: m2s(o.s), end: m2s(o.e) };
-    if (!(await calAdd(g))) toast("블록을 저장했어요. 캘린더에는 여기서 저장을 눌러 주세요 →", gUrl(g), "추가 화면 열기"); };
+    const res = await calAdd(g);
+    if (!res) toast("블록을 저장했어요. 캘린더에는 여기서 저장을 눌러 주세요 →", gUrl(g), "추가 화면 열기");
+    else if (typeof res === "string") { const b2 = day(k, true)[kind].find(x => x.id === o.id); if (b2) { b2.gid = res; touch("day-" + k); } } };
+}
+function gevDlg(k, gi) {
+  const e = (S.gcal[k] || [])[gi]; if (!e) return;
+  const D = dialog(`<h3>Calendar<small>구글 캘린더 일정</small></h3><p style="margin:0;font-size:17px;font-weight:700">${esc(e.title)}</p><p class="hint">${md(k)} ${esc(e.s)}–${esc(e.e)} · 구글 캘린더에 있는 일정이라 플래너 블록과 따로 관리돼요.</p>
+    <div class="btns"><button class="btn p" id="gp">plan으로 가져오기</button><button class="btn d" id="gd">구글 캘린더에서 지우기</button><button class="btn" data-x>닫기</button></div>`);
+  D.q("#gp").onclick = () => { const r = x => Math.round(x / STEP) * STEP, s = r(Math.max(T0, e.sDay < k ? T0 : s2m(e.s))), en = r(Math.min(T1, e.eDay > k ? T1 : s2m(e.e)));
+    day(k, true).plan.push({ id: nid(), s, e: Math.max(en, s + STEP), t: e.title, c: (COLORS[4] || COLORS[0])[1] }); touch("day-" + k); D.close(); render(true); };
+  D.q("#gd").onclick = async () => { D.close(); if (!calOn() || !e.id) { toast("구글 캘린더에 연결되어 있지 않아요."); return; }
+    try { await gf(`${CAL}/${encodeURIComponent(e.id)}`, { method: "DELETE" }); toast(`구글 캘린더에서 “${e.title}”을(를) 지웠어요`); } catch (err) { if (err.code === 410 || err.code === 404) toast("이미 지워진 일정이에요."); else { toast("지우지 못했어요. 잠시 후 다시 시도해 주세요."); return; } }
+    S.gq = {}; S.gcal[k] = (S.gcal[k] || []).filter(x => x !== e); render(true); };
 }
 function gaddDlg(k) {
   const opts = sel => { let h = ""; for (let m = 0; m <= 1440; m += 30) h += `<option value="${m}" ${m === sel ? "selected" : ""}>${m2s(m)}</option>`; return h; };
@@ -860,6 +884,7 @@ document.querySelector(".bar").addEventListener("click", e => {
   if (a === "prev") step(-1); else if (a === "next") step(1);
   else if (a === "today") { S.date = today(); render(); }
   else if (a === "backup") backupDlg();
+  else if (a === "view") { const v = b.dataset.v; if (v === "month") S.date = S.date.slice(0, 7) + "-" + (S.date.slice(0, 7) === today().slice(0, 7) ? today().slice(8) : "01"); go(v, true); }
   else if (a === "pen") { if (PEN.tool === "sel" && !PEN.on) PEN.tool = "pen"; setPen(!PEN.on); }
   else if (a === "acct") { if (!CLIENT_ID) toast("config.js에 구글 클라이언트 ID를 넣으면 드라이브 저장과 캘린더 바로 등록이 켜져요."); else if (!live()) login(); else sync(); }
 });
@@ -884,6 +909,7 @@ app.addEventListener("click", async e => {
   const g = t.closest("[data-g]");
   if (g) { const o = JSON.parse(g.dataset.g); if (!calOn()) return; e.preventDefault(); if (o.title) await calAdd(o); else gaddDlg(o.date); return; }
   const blk = t.closest(".blk");
+  if (blk && blk.dataset.gi) { gevDlg(blk.dataset.k, +blk.dataset.gi); return; }
   if (blk) { if (blk.dataset.b) blockDlg(blk.closest("[data-lane]").dataset.k, blk.dataset.kind, day(blk.closest("[data-lane]").dataset.k)[blk.dataset.kind].find(x => x.id === blk.dataset.b)); return; }
   const lane = t.closest("[data-lane]");
   if (lane) { const r = lane.getBoundingClientRect(), slot = Math.floor((e.clientY - r.top) / r.height * (T1 - T0) / STEP); blockDlg(lane.dataset.k, lane.dataset.lane, null, Math.min(T1 - STEP, Math.max(T0, T0 + slot * STEP))); return; }
