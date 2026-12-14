@@ -282,15 +282,15 @@ body.pen.sel .stk{pointer-events:auto}
 .wl input{border:0;outline:none;font-size:12.5px;background:none}
 .wl button{color:var(--acc);font-weight:900}
 .gal{display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(3,1fr);min-height:0}
-.card{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;grid-template-rows:24px 1fr 22px 20px;padding:6px 10px;gap:2px;min-height:0}
-.card:nth-child(6n){border-right:0}
+.gcard{border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:grid;grid-template-rows:24px 1fr 22px 20px;padding:6px 10px;gap:2px;min-height:0}
+.gcard:nth-child(6n){border-right:0}
 .stars{display:flex;justify-content:center;gap:1px;font-size:15px;color:#d8ddda}
 .stars button{line-height:1}
 .stars .on{color:var(--acc)}
 .poster{position:relative;border:1px dashed var(--line);display:grid;place-items:center;color:#c3c9c5;font-size:11px;overflow:hidden;min-height:0;background:var(--tint2)}
 .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}
-.card input{border:0;outline:none;text-align:center;font-size:11.5px;background:none}
-.card input.dt{font:400 10px var(--latin);color:var(--mute)}
+.gcard input{border:0;outline:none;text-align:center;font-size:11.5px;background:none}
+.gcard input.dt{font:400 10px var(--latin);color:var(--mute)}
 .rvs{display:grid;grid-template-columns:1fr 1fr;min-height:0}
 .rv{border-right:1px solid var(--line);display:grid;grid-template-rows:38px 46px 1fr;min-height:0}
 .rv:last-child{border-right:0}
@@ -341,10 +341,83 @@ body.pen .tools{display:flex}
 /* 내 설정 파일(settings.js, config.js)에 오타가 있으면 알려 주기 위한 감시. 파일이 없어도 앱은 기본값으로 작동합니다. */
 window.__cfgErr=[];addEventListener("error",e=>{const f=(e.filename||"").split("/").pop();if(/^(settings|config)\.js/.test(f))window.__cfgErr.push(f.split("?")[0])},true);
 </script>
-<script src="defaults.js?v=10"></script>
+<script src="defaults.js?v=11"></script>
 <script src="settings.js"></script>
 <script src="config.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+/* 보드: 주간·일간·월간을 한 화면에 꽉 차게 (가로·세로 모두) */
+#app{padding:4px 8px 6px}
+.board{display:grid;gap:10px;height:calc(100dvh - var(--bh,56px) - 12px);min-height:0}
+.slot{position:relative;min-width:0;min-height:0}
+.card{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;border-radius:5px;box-shadow:0 0 0 1px var(--line),0 10px 22px -16px #2f343166;overflow:hidden}
+.card > canvas.ink,.card > canvas.live{position:absolute;left:0;top:0;width:100%!important;height:100%!important;z-index:5;pointer-events:none}
+body.pen .card > canvas.ink{pointer-events:auto;touch-action:none}
+.b-week{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+.b-day{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(250px,.55fr)}
+.b-month{grid-template-columns:minmax(0,1fr) minmax(200px,.22fr)}
+@media (orientation:portrait){
+  .b-week{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}
+  .b-week .xl{display:none}
+  .b-day{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1.35fr) minmax(0,.65fr)}
+  .b-day .dside{grid-column:1/-1}
+  .b-month{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.2fr) minmax(0,1fr)}
+}
+/* 하루 카드 (기준 크기 300 × (40 + 32×줄 수), 화면에 맞춰 확대·축소) */
+.dcard .ch{height:40px;display:flex;align-items:center;gap:6px;padding:0 8px 0 12px;border-bottom:1px solid var(--line)}
+.dcard .dn{font:500 15px var(--serif);color:var(--ink);white-space:nowrap}
+.dcard .dn b{font-weight:600;font-size:18px;color:var(--acc);text-transform:lowercase}
+.dcard .ch.today .dn b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.dcard .ch .r{margin-left:auto;display:flex;gap:6px;align-items:center}
+.dcard .dl{font:italic 500 16px var(--serif);color:var(--acc)}
+.dcard .dm{margin-left:auto;font:500 10px var(--latin);color:var(--mute);letter-spacing:.06em}
+.rw{position:relative;height:32px;border-bottom:1px solid var(--line2);display:flex;align-items:center}
+.ck{width:32px;height:32px;flex:none;display:grid;place-items:center;color:var(--acc);font:700 16px system-ui;cursor:pointer}
+.ck::before{content:"";width:12px;height:12px;border:1.4px solid #b3bcb7;border-radius:2.5px}
+.rw.m-done .ck::before,.rw.m-moved .ck::before{display:none}
+.rw.m-done .ck::after{content:"✓"}
+.rw.m-moved .ck::after{content:"→";color:var(--red)}
+.rw .tg{position:absolute;right:6px;top:3px;font:600 9.5px var(--latin);color:var(--red);pointer-events:none}
+.rw .tg.f{color:var(--acc)}
+.rw .lt{flex:1;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:34px}
+.rw.m-done .lt{text-decoration:line-through;color:#aeb5b1}
+.rw.m-moved .lt{color:#b8beba}
+.dcard.mc .ch{border:0;padding:0 8px}
+.dcard.mc .dn{font:500 24px/1 var(--serif);color:var(--deep);display:grid;place-items:center;min-width:32px;height:32px}
+.dcard.mc .dn.su{color:var(--red)}
+.dcard.mc .dn.today{background:var(--acc);color:#fff;border-radius:50%;font-size:19px}
+.slot.out .card{opacity:.42}
+.mcal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:20px repeat(var(--r),minmax(0,1fr));gap:6px;min-height:0}
+.dow{font:500 10px var(--latin);letter-spacing:.16em;color:var(--mute);text-transform:uppercase;padding-left:4px;align-self:end}
+/* 주간 카드 · 메모 카드 */
+.zcard .zh{height:40px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid var(--line);background:#fff}
+.zl{font:italic 500 16px var(--serif);color:var(--acc);padding:10px 12px 2px;background:#fff}
+.zh .zl{padding:0}
+.lined{background-image:linear-gradient(transparent 31px,var(--line2) 31px);background-size:100% 32px}
+.wkh,.mnh{padding:12px 14px 8px;background:var(--tint);height:108px;border-bottom:1px solid var(--line)}
+.wkh .k,.mnh .k{display:flex;justify-content:space-between;font:500 8.5px var(--latin);letter-spacing:.18em;color:var(--mute);text-transform:uppercase}
+.wkh h2,.mnh h2{margin:10px 0 0;font:500 42px/1 var(--serif);color:var(--deep);white-space:nowrap}
+.wkh p{margin:6px 0 0;font:500 11px var(--latin);color:var(--mute);letter-spacing:.06em}
+.wkc .mini{background:#fff;padding:8px 12px 6px;border-bottom:1px solid var(--line)}
+.wkc .mini button{height:22px}
+.ncard{display:flex;flex-direction:column;gap:10px;padding:22px 18px;background:var(--tint2);box-shadow:0 0 0 1px var(--line)}
+.ncard button{border:1px solid var(--line);background:#fff;border-radius:12px;min-height:52px;font:500 13px var(--latin);letter-spacing:.08em;color:var(--deep)}
+.ncard p{margin:auto 0 0;font-size:12.5px;line-height:1.7;color:var(--mute);text-align:center}
+/* 일간 옆 칸 */
+.dside{overflow:auto;background:#fff;border-radius:6px;box-shadow:0 0 0 1px var(--line);min-height:0}
+.dsd{padding:18px 20px}
+.dsd .k{font:500 9px var(--latin);letter-spacing:.2em;color:var(--mute);text-transform:uppercase}
+.dsd h2{margin:8px 0 2px;font:500 46px/1 var(--serif);color:var(--deep)}
+.dsd .dw{margin:0 0 10px;font-size:13px;color:var(--mute)}
+.dsd .mini{padding:6px 0 10px;border-bottom:1px solid var(--line)}
+.dsd .mini button{height:30px;font-size:12px}
+.dsd .carry{display:block;width:100%;margin:12px 0 4px;padding:11px 12px;border-radius:10px;border:1px dashed var(--red);color:var(--red);font-size:13.5px;font-weight:600;text-align:left}
+.dsd .sh{display:flex;align-items:center;gap:8px;margin:14px 0 6px;font:italic 500 17px var(--serif);color:var(--acc)}
+.dsd .ev{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2);font-size:14px}
+.dsd .ev time{font:400 11.5px var(--latin);color:var(--mute);width:84px;flex:none;padding-top:2px}
+.dsd .lg{margin-top:16px;padding:10px 12px;border-radius:10px;background:var(--tint2);font-size:12.5px;color:#6d7570;line-height:1.6}
+@media (orientation:portrait){.dsd{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:0 24px}.dsd > *{grid-column:1}.dsd .sh,.dsd .ev,.dsd .hint,.dsd .lg{grid-column:2}.dsd .sh{grid-row:1;margin-top:0}}
+</style>
 </head>
 <body>
 <div id="splash" aria-hidden="true"><img src="icon-512.png" alt=""><b>하루결</b><i>One page at a time</i><span class="ld"><span></span></span></div>
@@ -374,6 +447,6 @@ window.__cfgErr=[];addEventListener("error",e=>{const f=(e.filename||"").split("
 <nav class="drawer" id="drawer" aria-label="목차"></nav>
 <main id="app"><p class="hint" style="padding:20px">플래너를 펼치는 중…</p></main>
 <input type="file" id="filepick" accept="image/*" hidden>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>
