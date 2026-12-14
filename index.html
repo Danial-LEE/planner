@@ -162,12 +162,14 @@ body.pen.sel .stk{pointer-events:auto}
 .hlb .lab{font:italic 500 13px var(--serif);color:#8b938e;padding:8px 10px 2px}
 .hlr{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px}
 .hlr span{font:400 10px var(--latin);color:var(--mute);width:8px}
-.hlr input{border:0;outline:none;flex:1;font-size:13px;background:linear-gradient(transparent 60%,color-mix(in srgb,var(--acc) 0%,transparent) 60%)}
-.hlr input.v{background:linear-gradient(transparent 62%,color-mix(in srgb,#f3dc7a 55%,transparent) 62%)}
+.hlr input{border:0;outline:none;flex:1;font-size:13px;background:transparent;text-decoration:underline;text-decoration-color:rgba(243,214,96,.6);text-decoration-thickness:.62em;text-underline-offset:-.42em;text-decoration-skip-ink:none}
 .tdb{min-height:0;overflow:hidden}
 .tdb .lab{padding:8px 10px 2px}
 .td{display:flex;align-items:center;height:28px;border-bottom:1px solid var(--line2);padding:0 6px 0 4px;gap:5px}
-.td .c{width:20px;height:24px;flex:none;display:grid;place-items:center;font:700 13px system-ui;color:var(--acc)}
+.td .c{width:28px;height:28px;margin:0 -2px 0 -4px;flex:none;display:grid;place-items:center;font:700 14px system-ui;color:var(--acc);cursor:pointer}
+.td.hm-done .c::before,.td.hm-moved .c::before{display:none}
+.td.hm-done .c::after{content:"✓";color:var(--acc)}
+.td.hm-moved .c::after{content:"→";color:var(--red)}
 .td .c::before{content:"";width:11px;height:11px;border:1.3px solid #b8c0bb;border-radius:2px}
 .td.done .c::before{display:none}.td.done .c::after{content:"✓";color:var(--acc)}
 .td.moved .c::before{display:none}.td.moved .c::after{content:"→";color:var(--red)}
@@ -180,7 +182,7 @@ body.pen.sel .stk{pointer-events:auto}
 .td .del{width:18px;height:24px;color:#cfd4d1;font-size:14px;flex:none}
 .td .del:hover,.td .del:active{color:var(--red)}
 .td.moved .c{cursor:pointer}
-.td.new .c::before{border-style:dashed}
+
 </style>
 <style>
 /* 타임라인 plan · fix · done */
@@ -339,7 +341,7 @@ body.pen .tools{display:flex}
 /* 내 설정 파일(settings.js, config.js)에 오타가 있으면 알려 주기 위한 감시. 파일이 없어도 앱은 기본값으로 작동합니다. */
 window.__cfgErr=[];addEventListener("error",e=>{const f=(e.filename||"").split("/").pop();if(/^(settings|config)\.js/.test(f))window.__cfgErr.push(f.split("?")[0])},true);
 </script>
-<script src="defaults.js?v=9"></script>
+<script src="defaults.js?v=10"></script>
 <script src="settings.js"></script>
 <script src="config.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -372,6 +374,6 @@ window.__cfgErr=[];addEventListener("error",e=>{const f=(e.filename||"").split("
 <nav class="drawer" id="drawer" aria-label="목차"></nav>
 <main id="app"><p class="hint" style="padding:20px">플래너를 펼치는 중…</p></main>
 <input type="file" id="filepick" accept="image/*" hidden>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

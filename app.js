@@ -2,7 +2,7 @@
    화면·기능을 바꾸려면 Claude에게 요청해 새 파일을 받아 덮어 올리세요. */
 (() => {
 'use strict';
-const VERSION = "v9", VDATE = "2026.12.14";
+const VERSION = "v10", VDATE = "2026.12.14";
 
 /* =================================================================
    1. 설정 · 도우미
@@ -336,7 +336,8 @@ function todos(k, rows, withG) {
     const tag = st === "moved" ? `<span class="x">→${md(t.to)}</span>` : t.from ? `<span class="x f" title="${esc(md(t.from))}부터 이어온 일">↻${t.n > 1 ? t.n : ""}</span>` : "";
     h += `<div class="td ${st}" data-k="${k}" data-id="${esc(t.id)}"><button class="c" data-a="${st === "moved" ? "um" : "tg"}" title="${st === "moved" ? "넘기기 취소" : "완료"}" aria-label="${st === "moved" ? "넘기기 취소" : "완료 표시"}"></button><input value="${esc(t.text)}" data-todo ${st === "moved" ? "readonly" : ""}>${tag}${st === "open" ? `${withG ? gLink({ title: t.text, date: k }, "gi") : ""}<button class="mv" data-a="tm" title="다음 날로 넘기기">→</button>` : ""}<button class="del" data-a="td" title="지우기" aria-label="지우기">×</button></div>`;
   }
-  for (let i = d.todos.length; i < Math.max(rows, d.todos.length + 1); i++) h += `<div class="td new"><span class="c"></span><input data-new="${k}" aria-label="할 일 추가"></div>`;
+  const hm = d.hm || {};
+  for (let i = d.todos.length; i < Math.max(rows, d.todos.length + 1); i++) h += `<div class="td new ${hm[i] ? "hm-" + hm[i] : ""}"><button class="c" data-a="hm" data-k="${k}" data-i="${i}" aria-label="완료 표시"></button><input data-new="${k}" aria-label="할 일 추가"></div>`;
   return h;
 }
 function timeline(k) {
@@ -451,14 +452,24 @@ function dayView() {
 }
 /* v8까지 일간 페이지에 쓴 손글씨를 새 배치로 옮깁니다 (한 번만). */
 function migrateDaily(k) {
-  const o = S.docs["ink-d-" + k]; if (!o || o.mig || !(o.s || []).length && !(o.st || []).length) return;
-  const pg = doc("ink-dd-" + k, true), dy = doc("ink-day-" + k, true), RX = 938.7 + 16;
+  const o = S.docs["ink-d-" + k]; if (!o || o.mig >= 2 || !(o.s || []).length && !(o.st || []).length) return;
+  const pg = doc("ink-dd-" + k, true), dy = doc("ink-day-" + k, true), RX = 938.7 + 16, first = !o.mig, memo = [];
+  const sig = p => p.slice(0, 6).map(v => Math.round(v)).join(",");
   for (const st of o.s || []) { const p = st.p, x0 = p[0], c = clone(st);
+    if (x0 >= 1007) { memo.push(c); continue; }
+    if (!first) continue;
     if (x0 < 262) pg.s.push(c);
-    else if (x0 < 1007) { const left = x0 < 592; for (let i = 0; i < p.length; i += 3) { c.p[i] = left ? (p[i] - 262) * 193.3 / 330 : 193.3 + (p[i] - 592) * 193.3 / 415; c.p[i + 1] = 34 + (p[i + 1] - 68) * 646 / 814; } c.w = st.w * 0.6; dy.s.push(c); }
-    else { for (let i = 0; i < p.length; i += 3) c.p[i] = p[i] - 1007 + RX; pg.s.push(c); } }
-  for (const st of o.st || []) pg.st.push(clone(st));
-  o.mig = 1; touch("ink-d-" + k); touch("ink-dd-" + k); touch("ink-day-" + k);
+    else { const left = x0 < 592; for (let i = 0; i < p.length; i += 3) { c.p[i] = left ? (p[i] - 262) * 193.3 / 330 : 193.3 + (p[i] - 592) * 193.3 / 415; c.p[i + 1] = 34 + (p[i + 1] - 68) * 646 / 814; } c.w = st.w * 0.6; dy.s.push(c); } }
+  if (!first && memo.length) { /* v9에서 오른쪽 칸으로 옮겼던 것은 걷어 냄 */
+    const gone = new Set(memo.map(c => { const q = c.p.slice(); for (let i = 0; i < q.length; i += 3) q[i] = q[i] - 1007 + RX; return sig(q); }));
+    pg.s = (pg.s || []).filter(st => !gone.has(sig(st.p))); }
+  if (memo.length) { /* memo · day · log 칸(하루 칸 아래쪽)에 맞춰 넣기 */
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const c of memo) for (let i = 0; i < c.p.length; i += 3) { x0 = Math.min(x0, c.p[i]); x1 = Math.max(x1, c.p[i]); y0 = Math.min(y0, c.p[i + 1]); y1 = Math.max(y1, c.p[i + 1]); }
+    const sc = Math.min(1, 370 / Math.max(1, x1 - x0), 136 / Math.max(1, y1 - y0));
+    for (const c of memo) { for (let i = 0; i < c.p.length; i += 3) { c.p[i] = r1(8 + (c.p[i] - x0) * sc); c.p[i + 1] = r1(DCH - 168 + 28 + (c.p[i + 1] - y0) * sc); } c.w = r1(c.w * Math.max(0.5, sc)); dy.s.push(c); } }
+  if (first) for (const st of o.st || []) pg.st.push(clone(st));
+  o.mig = 2; touch("ink-d-" + k); touch("ink-dd-" + k); touch("ink-day-" + k);
 }
 
 /* ---------- 월간 ---------- */
@@ -716,6 +727,8 @@ function layout() {
       let b2 = dc.querySelector(":scope > canvas.dink"), l2 = dc.querySelector(":scope > canvas.dlive");
       if (!b2) { b2 = mkCanvas(dc, "dink"); l2 = mkCanvas(dc, "dlive"); }
       const z = +dc.dataset.z || 1, D = { id: "ink-day-" + dc.dataset.dk, kind: "day", pid, p, el: dc, base: b2, live: l2, w: DCW, h: DCH, k: Math.min(3, s * z * dpr), z };
+      const dr = dc.getBoundingClientRect(), q = DCW / (dr.width || DCW);
+      D.rows = [...dc.querySelectorAll(".hlr")].map(r => { const b = r.getBoundingClientRect(); return { x0: (b.left - dr.left) * q, x1: (b.right - dr.left) * q, y0: (b.top - dr.top) * q, y1: (b.bottom - dr.top) * q }; });
       sizeLayer(D); LY.set(D.id, D); redraw(D); ensureBucket(bucketOf(D.id));
     });
   });
@@ -732,6 +745,11 @@ function drawStroke(x, s) {
 function redraw(L) {
   const x = L.base.getContext("2d"); x.clearRect(0, 0, L.w, L.h);
   const s = (S.docs[L.id] || {}).s || [];
+  if (L.rows) for (const r of L.rows) { /* today's high-light 줄에 손글씨가 있으면 그 글씨 길이만큼 형광펜 */
+    let a = 1e9, b = -1e9;
+    for (const st of s) { if (st.h) continue; const p = st.p; let mx = 0, my = 0, n = 0; for (let i = 0; i < p.length; i += 3) { mx += p[i]; my += p[i + 1]; n++; } mx /= n; my /= n;
+      if (my >= r.y0 - 2 && my <= r.y1 + 2 && mx >= r.x0 && mx <= r.x1) for (let i = 0; i < p.length; i += 3) { a = Math.min(a, p[i]); b = Math.max(b, p[i]); } }
+    if (b > a) { x.save(); x.globalAlpha = 0.5; x.fillStyle = "#f3dc7a"; x.beginPath(); x.roundRect ? x.roundRect(a - 4, r.y0 + (r.y1 - r.y0) * 0.42, b - a + 8, (r.y1 - r.y0) * 0.46, 3) : x.rect(a - 4, r.y0 + (r.y1 - r.y0) * 0.42, b - a + 8, (r.y1 - r.y0) * 0.46); x.fill(); x.restore(); } }
   for (const st of s) if (st.h) drawStroke(x, st);
   for (const st of s) if (!st.h) drawStroke(x, st);
 }
@@ -1086,6 +1104,7 @@ app.addEventListener("click", async e => {
   const a = n.dataset.a, row = n.closest(".td");
   if (a === "td") { delItem(row.dataset.k, "todos", row.dataset.id); return; }
   if (a === "um") { unmove(row.dataset.k, row.dataset.id); return; }
+  if (a === "hm") { const d = day(n.dataset.k, true), i = n.dataset.i; d.hm = d.hm || {}; d.hm[i] = { undefined: "done", done: "moved", moved: undefined }[d.hm[i]]; if (!d.hm[i]) delete d.hm[i]; touch("day-" + n.dataset.k); render(true); return; }
   if (a === "tg") { const tt = findTodo(row.dataset.k, row.dataset.id); tt.st = tt.st === "done" ? "open" : "done"; touch("day-" + row.dataset.k); render(true); }
   else if (a === "tm") { const k = row.dataset.k; move(k, findTodo(k, row.dataset.id), add(k, 1)); render(true); toast(`${md(add(k, 1))}로 넘겼어요`); }
   else if (a === "carry") { const k = n.dataset.k, l = pending(k); l.forEach(([k2, tt]) => move(k2, tt, k)); render(true); toast(`${l.length}개를 ${md(k)}로 이어왔어요`); }
