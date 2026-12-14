@@ -2,7 +2,7 @@
    화면·기능을 바꾸려면 Claude에게 요청해 새 파일을 받아 덮어 올리세요. */
 (() => {
 'use strict';
-const VERSION = "v8", VDATE = "2026.12.12";
+const VERSION = "v9", VDATE = "2026.12.14";
 
 /* =================================================================
    1. 설정 · 도우미
@@ -50,7 +50,7 @@ const SKINS = ["sage", "beige", "mist"];
    ================================================================= */
 const UI = lsGet(LS + "-ui", {});
 const S = { docs: {}, view: UI.view || "week", date: today(), skin: SKINS.includes(UI.skin) ? UI.skin : SET.SKIN, wp: 0, rp: 0, note: UI.note || "", gcal: {}, gq: {}, scale: 1 };
-const saveUI = () => lsSet(LS + "-ui", { view: S.view, skin: S.skin, note: S.note, pen: { color: PEN.color, size: PEN.size, hl: PEN.hl, hw: PEN.hw, finger: PEN.finger } });
+const saveUI = () => lsSet(LS + "-ui", { view: S.view, skin: S.skin, note: S.note, pen: { color: PEN.color, size: PEN.size, hl: PEN.hl, hw: PEN.hw, finger: PEN.finger, dock: PEN.dock, fx: PEN.fx, fy: PEN.fy } });
 document.documentElement.dataset.skin = S.skin;
 
 const EMPTY_DAY = { dump: "", hl: ["", "", ""], todos: [], plan: [], act: [], memo: "" };
@@ -228,7 +228,7 @@ async function sync() {
 }
 function afterRemote(ids) {
   if (ids.some(id => !id.startsWith("ink-") && !id.startsWith("img-")) && !document.activeElement?.matches("input,textarea") && !ACT) render(true);
-  else { ids.filter(id => id.startsWith("ink-")).forEach(id => { const ps = PS.get(id.slice(4)); if (ps) { redraw(ps); drawStickers(ps); } }); refreshImgs(); }
+  else { ids.filter(id => id.startsWith("ink-")).forEach(id => { const L = LY.get(id); if (L) { redraw(L); drawStickers(L); } }); refreshImgs(); }
 }
 async function ensureBucket(name) {
   if (!live() || !G.drive || G.loaded.has(name) || G.busy) return; G.loaded.add(name);
@@ -300,7 +300,7 @@ function chip() {
   else if (G.dirtyB.size) { cls = "warn"; txt = G.state === "err" || G.state === "net" ? "저장 대기 · 다시 시도" : "저장 예정"; }
   else if (G.state === "ok") { cls = "ok"; const d = new Date(G.last); txt = `드라이브 저장됨 ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
   else { cls = "ok"; txt = "구글 연결됨"; }
-  el.className = "chip " + cls; el.innerHTML = `<i></i>${esc(txt)}`;
+  el.className = "chip " + cls; el.title = txt; el.innerHTML = `<i></i><span>${esc(txt)}</span>`;
 }
 
 /* =================================================================
@@ -309,7 +309,7 @@ function chip() {
 const Y = () => P(S.date).getFullYear();
 const bi = (id, path, ph, cls, extra) => `<input class="in ${cls || ""}" data-b="${id}|${path}" value="${esc(getPath(doc(id), path) ?? "")}" placeholder="${esc(ph || "")}" ${extra || ""}>`;
 const bt = (id, path, ph, style) => `<textarea class="ta" data-b="${id}|${path}" placeholder="${esc(ph || "")}" style="${style || ""}">${esc(getPath(doc(id), path) ?? "")}</textarea>`;
-const sheet = (pid, inner) => `<div class="sheet"><div class="paper" data-pid="${pid}">${inner}</div></div>`;
+const sheet = (pid, inner, h) => `<div class="sheet"><div class="paper" data-pid="${pid}" data-h="${h || 900}" style="height:${h || 900}px">${inner}</div></div>`;
 const ttl = (kind, right, big) => `<div class="ttl"><div class="k"><span>${kind}</span><span>${right}</span></div><h1>${big}</h1></div>`;
 function ix(on) {
   const y = Y(), cm = P(S.date).getMonth() + 1;
@@ -318,7 +318,7 @@ function ix(on) {
   const btn = ([k, n]) => `<button data-go="${k}" class="${on === k ? "on" : ""}">${n}</button>`;
   return `<nav class="ix"><div class="grp">${a.map(btn).join("")}</div><div class="ms grp">${Array.from({ length: 12 }, (_, i) => `<button data-mo="${y}-${pad(i + 1)}" class="${on === "month" && cm === i + 1 ? "on" : ""}">${i + 1}</button>`).join("")}</div><div class="grp" style="border-right:0">${b.map(btn).join("")}</div><button class="brand" data-go="cover">하루결</button></nav>`;
 }
-const frame = (pid, side, main, on) => sheet(pid, `<div class="pg"><aside class="side">${side}</aside><div class="main">${ix(on)}${main}</div></div>`);
+const frame = (pid, side, main, on, h) => sheet(pid, `<div class="pg"><aside class="side">${side}</aside><div class="main">${ix(on)}${main}</div></div>`, h);
 function mini(k, mode) {
   const d = P(k), first = K(new Date(d.getFullYear(), d.getMonth(), 1)), st = mon(first), tk = today(), wk = mon(k);
   let h = ["M", "T", "W", "T", "F", "S", "S"].map(x => `<b>${x}</b>`).join("");
@@ -405,12 +405,14 @@ function coverView() {
 }
 
 /* ---------- 주간 (세 페이지) ---------- */
-function dayCol(k) {
+/* 하루 칸(dcol)은 주간과 일간이 같은 크기·같은 필기를 씁니다. 일간은 이 칸을 DZ배 확대해서 보여 줍니다. */
+const DCW = 1160 / 3, DCH = 848, DZ = 1.75;
+function dayCol(k, zoom) {
   const d = day(k), dd = P(k), tk = today(), pend = k === tk ? pending(k).length : 0;
-  return `<div class="dcol"><div class="dh"><div class="d ${k === tk ? "today" : ""}"><button data-day="${k}"><b>${DOW_EN[dd.getDay()]}</b>&nbsp; ${dd.getMonth() + 1}. ${dd.getDate()}.</button>
+  return `<div class="dcol" data-dk="${k}" data-z="${zoom || 1}" ${zoom ? `style="width:${DCW}px;height:${DCH}px;transform:scale(${zoom});transform-origin:0 0"` : ""}><div class="dh"><div class="d ${k === tk ? "today" : ""}"><button data-day="${k}"><b>${DOW_EN[dd.getDay()]}</b>&nbsp; ${dd.getMonth() + 1}. ${dd.getDate()}.</button>
       <span class="r">${pend ? `<button class="cy" data-a="carry" data-k="${k}" title="지난 날 못 한 일 ${pend}개 가져오기">↻${pend}</button>` : ""}${gLink({ title: "", date: k }, "gi")}</span></div><div class="pfd">plan · fix · done</div></div>
     <div class="dbody"><div class="left"><div class="hlb"><div class="lab">today's high-light</div>${[0, 1, 2].map(i => `<div class="hlr"><span>${i + 1}</span>${bi("day-" + k, "hl." + i, "", d.hl[i] ? "v" : "")}</div>`).join("")}</div>
-      <div class="tdb"><div class="lab">to-do list</div>${todos(k, 17)}</div></div>${timeline(k)}</div>
+      <div class="tdb"><div class="lab">to-do list</div>${todos(k, 17, !!zoom)}</div></div>${timeline(k)}</div>
     <div class="memo gridbg"><div class="lab">memo · day · log</div>${bt("day-" + k, "memo", "")}</div></div>`;
 }
 function weekPage(m, p) {
@@ -426,24 +428,37 @@ const weekView = () => { const m = mon(S.date); gRange(m, 7); return [1, 2, 3].m
 /* ---------- 일간 ---------- */
 function dayView() {
   const k = S.date, d = day(k), dt = P(k), pend = k >= today() ? pending(k) : [], g = S.gcal[k];
-  gRange(mon(k), 7);
-  const gl = !CLIENT_ID ? `<p class="hint" style="padding:0 12px">config.js에 클라이언트 ID를 넣고 연결하면 그날 구글 일정이 보여요.</p>`
-    : !calOn() ? `<p class="hint" style="padding:0 12px">상단 <b>구글 연결</b>을 누르면 그날 일정이 보여요.</p>`
-    : !Array.isArray(g) ? `<p class="hint" style="padding:0 12px">${g && g.err ? "일정을 불러오지 못했어요." : "불러오는 중…"}</p>`
-    : g.length ? g.map((e, i) => `<div class="kd" style="font-size:12px"><span style="width:76px;color:var(--mute);font:400 10.5px var(--latin)">${e.all ? "all day" : esc(e.s + "–" + e.e)}</span><span style="flex:1">${esc(e.title)}</span>${e.all ? "" : `<button data-a="g2plan" data-i="${i}" style="color:var(--acc);font-size:11px;font-weight:700">plan에</button>`}</div>`).join("")
-    : `<p class="hint" style="padding:0 12px">이날 구글 일정이 없어요.</p>`;
-  const old = S.docs["ink-" + k] && S.docs["ink-" + k].png ? `<img class="oldink" data-old="ink-${k}" src="${esc(S.docs["ink-" + k].png)}" alt="" style="position:absolute;inset:24px 0 0;width:100%;opacity:.95;pointer-events:none">` : "";
+  gRange(mon(k), 7); migrateDaily(k);
+  const H = Math.round(18 + 34 + DCH * DZ);
+  const gl = !CLIENT_ID ? `<p class="hint" style="padding:0 14px">config.js에 클라이언트 ID를 넣고 연결하면 그날 구글 일정이 보여요.</p>`
+    : !calOn() ? `<p class="hint" style="padding:0 14px">위쪽 상태 표시를 눌러 구글에 연결하면 그날 일정이 보여요.</p>`
+    : !Array.isArray(g) ? `<p class="hint" style="padding:0 14px">${g && g.err ? "일정을 불러오지 못했어요." : "불러오는 중…"}</p>`
+    : g.length ? g.map((e, i) => `<div class="kd" style="font-size:13px;height:32px"><span style="width:86px;color:var(--mute);font:400 11px var(--latin)">${e.all ? "all day" : esc(e.s + "–" + e.e)}</span><span style="flex:1">${esc(e.title)}</span>${e.all ? "" : `<button data-a="g2plan" data-i="${i}" style="color:var(--acc);font-size:12px;font-weight:700">plan에</button>`}</div>`).join("")
+    : `<p class="hint" style="padding:0 14px">이날 구글 일정이 없어요.</p>`;
+  const list = d.todos.filter(t => t.st !== "moved"), done = list.filter(t => t.st === "done").length, mins = a => a.reduce((x, b) => x + b.e - b.s, 0), hh = m => (m / 60).toFixed(m % 60 ? 1 : 0) + "h";
+  const old = S.docs["ink-" + k] && S.docs["ink-" + k].png ? `<div style="position:relative;height:420px;border-top:1px solid var(--line)"><div class="lab"><em>memo</em> 예전 손글씨 메모</div><img class="oldink" data-old="ink-${k}" src="${esc(S.docs["ink-" + k].png)}" alt="" style="position:absolute;left:0;top:28px;width:100%;pointer-events:none"></div>` : "";
   const side = ttl("Daily planner", `${dt.getFullYear()}.${pad(dt.getMonth() + 1)}`, `${MON_EN[dt.getMonth()].slice(0, 3)} ${dt.getDate()}`) + mini(k, "day")
-    + (pend.length ? `<div class="carry" style="margin:4px 12px;padding:8px 10px;border:1px dashed var(--red);border-radius:8px;font-size:12px;display:flex;align-items:center;gap:8px"><span>지난 날 못 끝낸 일 <b>${pend.length}개</b></span><button class="cy" style="margin-left:auto;padding:4px 10px" data-a="carry" data-k="${k}">이어서 하기</button></div>` : "")
-    + `<div style="border-top:1px solid var(--line)"><div class="lab"><em>calendar</em> 구글 캘린더</div>${gl}</div>`
-    + `<div class="box gridbg" style="flex:1;border-top:1px solid var(--line);display:grid;grid-template-rows:auto 1fr"><div class="lab c">brain dump</div>${bt("day-" + k, "dump", "")}</div>`;
-  const main = `<div style="display:grid;grid-template-columns:330px 1fr 1fr;min-height:0">
-    <div class="dcol" style="grid-template-rows:34px 1fr"><div class="dh" style="grid-template-columns:1fr"><div class="d ${k === today() ? "today" : ""}" style="border:0"><b>${DOW_EN[dt.getDay()]}</b>&nbsp; ${dt.getMonth() + 1}. ${dt.getDate()}. <span class="r">${gLink({ title: "", date: k }, "gi")}</span></div></div>
-      <div class="left" style="border:0;grid-template-rows:128px 1fr"><div class="hlb"><div class="lab">today's high-light</div>${[0, 1, 2].map(i => `<div class="hlr"><span>${i + 1}</span>${bi("day-" + k, "hl." + i, "", d.hl[i] ? "v" : "")}</div>`).join("")}</div>
-      <div class="tdb"><div class="lab">to-do list</div>${todos(k, 24, true)}</div></div></div>
-    <div class="dcol" style="grid-template-rows:34px 1fr"><div class="dh" style="grid-template-columns:1fr"><div class="pfd">plan · fix · done</div></div>${timeline(k)}</div>
-    <div class="dcol gridbg" style="grid-template-rows:34px 1fr;position:relative"><div class="dh" style="grid-template-columns:1fr;background:#fff"><div class="pfd">memo · day · log</div></div>${bt("day-" + k, "memo", "")}${old}</div></div>`;
-  return frame("d-" + k, side, main, "week");
+    + (pend.length ? `<div style="margin:4px 12px;padding:8px 10px;border:1px dashed var(--red);border-radius:8px;font-size:12px;display:flex;align-items:center;gap:8px"><span>지난 날 못 끝낸 일 <b>${pend.length}개</b></span><button class="cy" style="margin-left:auto;padding:4px 10px" data-a="carry" data-k="${k}">이어서 하기</button></div>` : "")
+    + `<div style="border-top:1px solid var(--line);padding-bottom:6px"><div class="lab"><em>today</em> 오늘 기록</div><div class="stat"><span>할 일 완료</span><b>${done}/${list.length}</b></div><div class="stat"><span>plan · fix</span><b>${hh(mins(d.plan))} · ${hh(mins(d.act))}</b></div></div>`
+    + `<div style="border-top:1px solid var(--line)">${habits(mon(k))}</div>`
+    + `<div class="box gridbg" style="flex:1;border-top:1px solid var(--line)"></div>`;
+  const main = `<div style="display:grid;grid-template-columns:${DCW * DZ}px 1fr;min-height:0">
+    <div style="width:${DCW * DZ}px;height:${DCH * DZ}px;overflow:hidden;border-right:1px solid var(--line)">${dayCol(k, DZ)}</div>
+    <div style="display:flex;flex-direction:column;min-height:0">
+      <div><div class="lab"><em>calendar</em> 구글 캘린더 ${gLink({ title: "", date: k }, "gi")}</div>${gl}</div>
+      <div class="box gridbg" style="flex:1;border-top:1px solid var(--line);display:grid;grid-template-rows:auto 1fr;min-height:0"><div class="lab c">brain dump · note</div>${bt("day-" + k, "dump", "")}</div>${old}</div></div>`;
+  return frame("dd-" + k, side, main, "week", H);
+}
+/* v8까지 일간 페이지에 쓴 손글씨를 새 배치로 옮깁니다 (한 번만). */
+function migrateDaily(k) {
+  const o = S.docs["ink-d-" + k]; if (!o || o.mig || !(o.s || []).length && !(o.st || []).length) return;
+  const pg = doc("ink-dd-" + k, true), dy = doc("ink-day-" + k, true), RX = 938.7 + 16;
+  for (const st of o.s || []) { const p = st.p, x0 = p[0], c = clone(st);
+    if (x0 < 262) pg.s.push(c);
+    else if (x0 < 1007) { const left = x0 < 592; for (let i = 0; i < p.length; i += 3) { c.p[i] = left ? (p[i] - 262) * 193.3 / 330 : 193.3 + (p[i] - 592) * 193.3 / 415; c.p[i + 1] = 34 + (p[i + 1] - 68) * 646 / 814; } c.w = st.w * 0.6; dy.s.push(c); }
+    else { for (let i = 0; i < p.length; i += 3) c.p[i] = p[i] - 1007 + RX; pg.s.push(c); } }
+  for (const st of o.st || []) pg.st.push(clone(st));
+  o.mig = 1; touch("ink-d-" + k); touch("ink-dd-" + k); touch("ink-day-" + k);
 }
 
 /* ---------- 월간 ---------- */
@@ -490,9 +505,9 @@ function infoView() {
     ["plan · fix · done", "왼쪽 plan 칸을 누르면 계획, 오른쪽 fix 칸을 누르면 실제로 한 일이 생겨요. 끝낸 계획은 ✓ 완료로 표시하고, ‘실제로 옮기기’로 fix에 복사할 수 있어요."],
     ["memo · day · log", "그날의 생각, 감정, 감사한 일을 짧게 기록해요. 손글씨로 써도 좋아요."],
     ["brain dump", "떠오르는 생각과 아이디어를 일단 모아 두는 칸이에요."],
-    ["펜으로 쓰기 ✎", "S펜을 화면에 대면 펜 모드가 켜지고, 어느 칸에든 손글씨를 쓸 수 있어요. 펜 모드에서도 손가락으로 쓸어 넘기면 스크롤, 톡 누르면 글자 입력이에요."],
-    ["형광펜 · 스티커", "형광펜으로 시간 칸을 칠해 시간표처럼 쓰거나, ‘사진·스티커’로 포스터·스티커를 붙여요. ‘선택’ 도구로 옮기고 크기를 바꿔요."],
-    ["리뷰 & 노트", "리뷰 트래커의 날짜 칸을 누르면 색이 칠해져요. 포스터는 스티커로 붙이면 1년이 한 장의 그림으로 남아요."]];
+    ["펜으로 쓰기", "S펜을 화면에 대면 펜 모드가 켜지고, 펜 도구가 위쪽 막대에 붙어요. ⧉ 버튼으로 떼어 내 원하는 곳으로 옮길 수 있어요. 손가락으로 쓸어 넘기면 스크롤, 톡 누르면 글자 입력이에요."],
+    ["Daily = 하루 칸 확대", "Daily는 Weekly의 하루 칸을 크게 펼친 페이지예요. 어느 쪽에 쓰든 손글씨·형광펜·메모가 양쪽에 똑같이 보여요."],
+    ["목차 ☰", "왼쪽 위 ☰을 누르면 목표(만다라트·비전보드), 리뷰, 노트, 표지, 테마, 백업으로 바로 갈 수 있어요."]];
   const side = ttl("Information", String(Y()), "Information") + `<div style="padding:16px 18px;font-size:12.5px;line-height:1.75;color:#6d7570">하루결은 하루를 계획하고(plan), 고치고(fix), 끝낸 것을 확인하는(done) 플래너예요.<br><br>기록은 이 기기와 내 구글 드라이브에만 저장돼요.<br><br>상단 숫자 1–12는 월간, WEEK는 이번 주, 날짜를 누르면 하루 페이지로 가요.</div>`;
   const main = `<div style="display:grid;grid-template-columns:1fr 1fr;align-content:start;padding:18px 10px;gap:8px 0">${tips.map((t, i) => `<div class="tip"><b><i>${i + 1}</i>${esc(t[0])}</b><p>${esc(t[1])}</p></div>`).join("")}</div>`;
   return frame("info", side, main, "info");
@@ -612,31 +627,100 @@ function render(keep) {
   layout();
   if (keep) window.scrollTo(0, y); else window.scrollTo(0, 0);
 }
-const go = (v, keepDate) => { S.view = v; if (!keepDate) S.wp = S.rp = 0; saveUI(); render(); };
+const go = (v, keepDate) => { S.view = v; if (!keepDate) S.wp = S.rp = 0; saveUI(); closeDrawer(); render(); };
+/* 목차 서랍: 플래너 밖의 기능(목표·리뷰·노트·설정)을 한곳에 */
+const NI = {
+  day: '<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/></svg>',
+  week: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9 4.5v15M15 4.5v15"/></svg>',
+  month: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M9 9v11M15 9v11M3 14.5h18"/></svg>',
+  year: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>',
+  map: '<svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1"/><circle cx="5" cy="12" r="1"/><circle cx="5" cy="18" r="1"/></svg>',
+  goal: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg>',
+  vision: '<svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg>',
+  rtrack: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M3 14.5h18"/><path d="M7 11.7h6" stroke-width="3"/></svg>',
+  rwish: '<svg viewBox="0 0 24 24"><path d="M12 3.8l2.5 5.2 5.6.7-4.1 3.9 1 5.6-5-2.7-5 2.7 1-5.6-4.1-3.9 5.6-.7z"/></svg>',
+  review: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/></svg>',
+  note: '<svg viewBox="0 0 24 24"><path d="M14 3.5H6.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9z"/><path d="M14 3.5V9h5.5M8 13h8M8 16.5h5"/></svg>',
+  add: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  cover: '<svg viewBox="0 0 24 24"><path d="M5 4.5h11.5a2 2 0 0 1 2 2v13H7a2 2 0 0 1-2-2z"/><path d="M5 17.5a2 2 0 0 1 2-2h11.5"/><path d="M9 8.5h6"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".6"/></svg>',
+  theme: '<svg viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.4 0 1.8-1 1.4-2-.5-1.2.2-2.5 1.6-2.5h1.8a3.7 3.7 0 0 0 3.7-3.7C20.5 7.2 16.7 3.5 12 3.5z"/><circle cx="7.8" cy="11" r="1"/><circle cx="10.5" cy="7.4" r="1"/><circle cx="15" cy="7.6" r="1"/></svg>',
+  backup: '<svg viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.8a4 4 0 0 1-.5 8.7"/><path d="M12 12v7M9 15l3-3 3 3"/></svg>',
+  acct: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4.5v4h-4"/></svg>'
+};
+function drawer() {
+  const L = doc("notes").list || [];
+  const it = (k, en, ko, ic, on, extra) => `<button class="nv ${on ? "on" : ""}" data-nav="${k}">${NI[ic || k] || ""}<span><b>${en}</b><small>${ko}</small></span>${extra || ""}</button>`;
+  const sec = (t, h) => `<div class="dsec">${t}</div>${h}`;
+  $("#drawer").innerHTML = `<div class="dhd"><b>하루결</b><span>${VERSION} · ${VDATE}</span><button data-nav="@close" aria-label="닫기">×</button></div>`
+    + sec("Planner", it("day", "Daily", "일간 · 하루 크게 보기", 0, S.view === "day") + it("week", "Weekly", "주간 · 한 주 세 페이지", 0, S.view === "week") + it("month", "Monthly", "월간 · 이번 달 목표와 회고", 0, S.view === "month") + it("year", "Yearly", "연간 달력 · 중요한 날", 0, S.view === "year") + it("map", "Index", "전체 목차 · 모든 주", 0, S.view === "map"))
+    + sec("Goal", it("goal", "Mandal-art", "만다라트 · 올해 목표", 0, S.view === "goal") + it("vision", "Vision board", "비전보드", 0, S.view === "vision"))
+    + sec("Review", it("rtrack", "Tracker", "1년 리뷰 트래커", 0, S.view === "rtrack") + it("rwish", "Wish & rating", "보고 싶은 것 · 별점", 0, S.view === "rwish") + it("review", "Review", "리뷰 기록", 0, S.view === "review"))
+    + sec("Note", L.slice(-6).reverse().map(n => it("@note:" + n.id, esc(doc("n-" + n.id).t || "제목 없는 노트"), "노트", "note", S.view === "note" && S.note === n.id)).join("") + it("@noteadd", "New note", "새 노트 만들기", "add"))
+    + sec("More", it("cover", "Cover", "표지", 0, S.view === "cover") + it("info", "Guide", "사용법", 0, S.view === "info")
+      + it("@theme", "Theme", `테마 바꾸기 · ${S.skin}`, "theme", false, `<i class="sw" style="background:var(--acc)"></i>`) + it("@backup", "Backup", "백업 · 복원", "backup") + it("@acct", "Google", $("#chip")?.title || "구글 연결", "acct"));
+}
+function openDrawer() { drawer(); document.body.classList.add("drawer-open"); }
+function closeDrawer() { document.body.classList.remove("drawer-open"); }
+$("#scrim").addEventListener("click", closeDrawer);
+$("#drawer").addEventListener("click", e => {
+  const b = e.target.closest("[data-nav]"); if (!b) return; const k = b.dataset.nav;
+  if (k === "@close") { closeDrawer(); return; }
+  if (k === "@theme") { skin(); drawer(); return; }
+  if (k === "@backup") { closeDrawer(); backupDlg(); return; }
+  if (k === "@acct") { closeDrawer(); if (!CLIENT_ID) toast("config.js에 구글 클라이언트 ID를 넣으면 드라이브 저장과 캘린더 바로 등록이 켜져요."); else if (!live()) login(); else sync(); return; }
+  if (k === "@noteadd") { const id = `${today().slice(0, 7)}-${nid()}`; doc("notes", true).list.push({ id }); touch("notes"); doc("n-" + id, true); touch("n-" + id); S.note = id; go("note", true); return; }
+  if (k.startsWith("@note:")) { S.note = k.slice(6); go("note", true); return; }
+  if (k === "month") S.date = S.date.slice(0, 7) + "-01";
+  go(k, true);
+});
 
-/* 펜 */
-const PW = 1422, PH = 882;
+/* 펜 ─ 페이지 필기(page)와 하루 칸 필기(day) 두 층.
+   하루 칸 필기는 'ink-day-날짜'에 저장되어 주간과 일간에서 같은 자리에 보입니다. */
+const PW = 1422;
 const PU = UI.pen || {};
-const PEN = { on: false, tool: "pen", color: PU.color || (SET.PEN_COLORS || FALLBACK.PEN_COLORS)[0], size: PU.size || 2.4, hl: PU.hl || COLORS[0][1], hw: PU.hw || 16, finger: !!PU.finger, penSeen: false, sel: null, last: "" };
-const PS = new Map(); /* pid → {p, base, live, k, pid} */
-const UNDO = {};
+const PEN = { on: false, tool: "pen", color: PU.color || (SET.PEN_COLORS || FALLBACK.PEN_COLORS)[0], size: PU.size || 2.4, hl: PU.hl || COLORS[0][1], hw: PU.hw || 16,
+  finger: !!PU.finger, penSeen: false, sel: null, dock: PU.dock !== false, fx: PU.fx ?? null, fy: PU.fy ?? null };
+const PS = new Map(); /* pid → 페이지 층 */
+const LY = new Map(); /* 'ink-…' → 층 */
+const UNDO = [], REDO = [];
 let ACT = null;
+const IC = {
+  pen: '<svg viewBox="0 0 24 24"><path d="M4.5 19.5l1.1-4.2L15.7 5.2a2 2 0 0 1 2.8 0l.3.3a2 2 0 0 1 0 2.8L8.7 18.4z"/><path d="M14.2 6.7l3.1 3.1"/></svg>',
+  hl: '<svg viewBox="0 0 24 24"><path d="M8.6 13.9l-2.9 2.9v2.7h4.6l2.1-2.1"/><path d="M8.6 13.9l7.6-7.6a2 2 0 0 1 2.8 0l.2.2a2 2 0 0 1 0 2.8l-7.6 7.6"/><path d="M14.5 20h5.5"/></svg>',
+  er: '<svg viewBox="0 0 24 24"><path d="M8.6 19.5L4.4 15.3a2 2 0 0 1 0-2.8l8.1-8.1a2 2 0 0 1 2.8 0l4.6 4.6a2 2 0 0 1 0 2.8l-7.9 7.7z"/><path d="M8.6 19.5H20"/><path d="M9.2 8.3l6.5 6.5"/></svg>',
+  sel: '<svg viewBox="0 0 24 24"><ellipse cx="12" cy="9.5" rx="8" ry="5.5" stroke-dasharray="2.6 2.4"/><path d="M7.5 14c-1 1.7-.5 3.6 1.1 4.4l.4 2.1"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M9 14L4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>',
+  redo: '<svg viewBox="0 0 24 24"><path d="M15 14l4.5-4.5L15 5"/><path d="M19.5 9.5H10a5.5 5.5 0 0 0 0 11h3"/></svg>',
+  img: '<svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-4.8-4.8-8.7 8.7"/></svg>',
+  finger: '<svg viewBox="0 0 24 24"><path d="M9 12V5.6a1.6 1.6 0 0 1 3.2 0V11"/><path d="M12.2 10.6V9.2a1.6 1.6 0 0 1 3.2 0v1.6"/><path d="M15.4 10.8a1.6 1.6 0 0 1 3.2 0v3.9a6.3 6.3 0 0 1-6.3 6.3h-.8a6.3 6.3 0 0 1-5.2-2.8L4 15.6a1.6 1.6 0 0 1 2.5-1.9L9 16.2"/></svg>',
+  detach: '<svg viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="12" height="12" rx="2.2"/><path d="M11.5 3.5h9v9"/><path d="M20.5 3.5l-8 8"/></svg>',
+  dock: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9h17"/><path d="M9 14.5l3-3 3 3"/></svg>',
+  done: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.3 4.3L19 7"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" class="f"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>'
+};
+function mkCanvas(parent, cls) { const c = document.createElement("canvas"); c.className = cls; parent.append(c); return c; }
+function sizeLayer(L) { for (const c of [L.base, L.live]) { c.width = Math.round(L.w * L.k); c.height = Math.round(L.h * L.k); c.getContext("2d").setTransform(L.k, 0, 0, L.k, 0, 0); } }
 function layout() {
-  const W = Math.max(320, $("#app").clientWidth - 20), s = Math.min(1.25, Math.max(0.5, W / 1440)); S.scale = s;
-  PS.clear();
+  const W = Math.max(320, $("#app").clientWidth - 20), s = Math.min(1.25, Math.max(0.5, W / 1440)), dpr = window.devicePixelRatio || 1; S.scale = s;
+  PS.clear(); LY.clear();
   document.querySelectorAll(".sheet").forEach(sh => {
-    sh.style.width = 1440 * s + "px"; sh.style.height = 900 * s + "px";
-    const p = sh.firstElementChild; p.style.transform = `scale(${s})`;
-    let base = p.querySelector("canvas.ink"), live = p.querySelector("canvas.live"), stk = p.querySelector(".stk");
-    if (!base) { stk = document.createElement("div"); stk.className = "stk"; base = document.createElement("canvas"); base.className = "ink"; live = document.createElement("canvas"); live.className = "live"; p.append(stk, base, live); }
-    const k = Math.min(2.5, s * (window.devicePixelRatio || 1));
-    for (const c of [base, live]) { c.width = Math.round(PW * k); c.height = Math.round(PH * k); c.getContext("2d").setTransform(k, 0, 0, k, 0, 0); }
-    const ps = { p, base, live, stk, k, pid: p.dataset.pid }; PS.set(ps.pid, ps); redraw(ps); drawStickers(ps);
-    ensureBucket(bucketOf("ink-" + ps.pid));
+    const p = sh.firstElementChild, H = +p.dataset.h || 900;
+    sh.style.width = 1440 * s + "px"; sh.style.height = H * s + "px"; p.style.transform = `scale(${s})`;
+    let base = p.querySelector(":scope > canvas.ink"), live = p.querySelector(":scope > canvas.live"), stk = p.querySelector(":scope > .stk");
+    if (!base) { stk = document.createElement("div"); stk.className = "stk"; p.append(stk); base = mkCanvas(p, "ink"); live = mkCanvas(p, "live"); }
+    base.style.height = live.style.height = (H - 18) + "px";
+    const pid = p.dataset.pid, L = { id: "ink-" + pid, kind: "page", pid, p, base, live, stk, w: PW, h: H - 18, k: Math.min(2.5, s * dpr), z: 1 };
+    sizeLayer(L); PS.set(pid, L); LY.set(L.id, L); redraw(L); drawStickers(L); ensureBucket(bucketOf(L.id));
+    p.querySelectorAll(".dcol[data-dk]").forEach(dc => {
+      let b2 = dc.querySelector(":scope > canvas.dink"), l2 = dc.querySelector(":scope > canvas.dlive");
+      if (!b2) { b2 = mkCanvas(dc, "dink"); l2 = mkCanvas(dc, "dlive"); }
+      const z = +dc.dataset.z || 1, D = { id: "ink-day-" + dc.dataset.dk, kind: "day", pid, p, el: dc, base: b2, live: l2, w: DCW, h: DCH, k: Math.min(3, s * z * dpr), z };
+      sizeLayer(D); LY.set(D.id, D); redraw(D); ensureBucket(bucketOf(D.id));
+    });
   });
 }
-let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { seg(); if (Math.abs(($("#app").clientWidth - 20) / 1440 - S.scale) > 0.01) layout(); }, 150); }).observe($("#app"));
-const inkOf = (pid, make) => doc("ink-" + pid, make);
+let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { seg(); if (Math.abs(($("#app").clientWidth - 20) / 1440 - S.scale) > 0.01) layout(); if (!PEN.dock) placeFloat(); }, 150); }).observe($("#app"));
 function drawStroke(x, s) {
   const p = s.p; if (!p || p.length < 3) return;
   x.save(); x.lineCap = x.lineJoin = "round"; x.strokeStyle = s.c; x.fillStyle = s.c;
@@ -645,75 +729,133 @@ function drawStroke(x, s) {
     for (let i = 3; i < p.length; i += 3) { x.lineWidth = s.w * (0.5 + p[i + 2] * 0.1); x.beginPath(); x.moveTo(p[i - 3], p[i - 2]); x.lineTo(p[i], p[i + 1]); x.stroke(); } }
   x.restore();
 }
-function redraw(ps) {
-  const x = ps.base.getContext("2d"); x.clearRect(0, 0, PW, PH);
-  const s = (S.docs["ink-" + ps.pid] || {}).s || [];
+function redraw(L) {
+  const x = L.base.getContext("2d"); x.clearRect(0, 0, L.w, L.h);
+  const s = (S.docs[L.id] || {}).s || [];
   for (const st of s) if (st.h) drawStroke(x, st);
   for (const st of s) if (!st.h) drawStroke(x, st);
 }
-function drawStickers(ps) {
-  const st = (S.docs["ink-" + ps.pid] || {}).st || [], sel = PEN.sel && PEN.sel.pid === ps.pid ? PEN.sel.id : null;
-  ps.stk.innerHTML = st.map(o => { const d = S.docs[o.img]; if (!d) ensureBucket(bucketOf(o.img));
+function drawStickers(L) {
+  if (!L || !L.stk) return;
+  const st = (S.docs[L.id] || {}).st || [], sel = PEN.sel && PEN.sel.pid === L.pid ? PEN.sel.id : null;
+  L.stk.innerHTML = st.map(o => { const d = S.docs[o.img]; if (!d) ensureBucket(bucketOf(o.img));
     return `<img data-sid="${esc(o.id)}" class="${o.id === sel ? "on" : ""}" ${d && d.d ? `src="${esc(d.d)}"` : ""} style="left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px;touch-action:none" alt="">`
       + (o.id === sel ? `<div class="h" data-h="del" style="left:${o.x + o.w - 17}px;top:${o.y - 17}px">×</div><div class="h" data-h="rs" style="left:${o.x + o.w - 17}px;top:${o.y + o.h - 17}px;touch-action:none">↘</div>` : ""); }).join("");
 }
-const toPaper = (e, el) => { const r = el.getBoundingClientRect(); return [(e.clientX - r.left) * PW / r.width, (e.clientY - r.top) * PH / r.height]; };
+const toLocal = (e, L) => { const r = L.base.getBoundingClientRect(); return [(e.clientX - r.left) * L.w / r.width, (e.clientY - r.top) * L.h / r.height]; };
 const r1 = v => Math.round(v * 10) / 10;
-function pushUndo(pid) { const d = inkOf(pid, true); (UNDO[pid] = UNDO[pid] || []).push(JSON.stringify({ s: d.s, st: d.st })); if (UNDO[pid].length > 40) UNDO[pid].shift(); PEN.last = pid; }
+function layerAt(paper, cx, cy) {
+  for (const dc of paper.querySelectorAll(".dcol[data-dk]")) { const r = dc.getBoundingClientRect(); if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return LY.get("ink-day-" + dc.dataset.dk); }
+  return PS.get(paper.dataset.pid);
+}
+/* 되돌리기·다시 하기: 앱 전체에서 한 줄로 */
+const snapOf = id => { const d = doc(id); return JSON.stringify({ s: d.s || [], st: d.st || [] }); };
+function pushUndo(ids) { UNDO.push(Object.fromEntries(ids.map(id => [id, snapOf(id)]))); if (UNDO.length > 60) UNDO.shift(); REDO.length = 0; }
+function applySnap(m, to) {
+  const cur = {};
+  for (const id in m) { cur[id] = snapOf(id); const o = JSON.parse(m[id]), d = doc(id, true); d.s = o.s; d.st = o.st; touch(id); const L = LY.get(id); if (L) { redraw(L); drawStickers(L); } }
+  to.push(cur);
+}
+const undo = () => { if (!UNDO.length) { toast("되돌릴 필기가 없어요"); return; } applySnap(UNDO.pop(), REDO); };
+const redo = () => { if (!REDO.length) { toast("다시 할 필기가 없어요"); return; } applySnap(REDO.pop(), UNDO); };
+
+/* 펜 도구 막대: 위쪽 막대에 붙이거나(dock), 떼어서 옮기기(float) */
 function setPen(on) {
   PEN.on = on; document.body.classList.toggle("pen", on); document.body.classList.toggle("sel", on && PEN.tool === "sel");
-  $("#penbtn").classList.toggle("on", on); $("#penbtn").textContent = on ? "⌨" : "✎"; $("#penbtn").title = on ? "글자 입력으로" : "펜으로 쓰기";
-  if (!on && PEN.sel) { const ps = PS.get(PEN.sel.pid); PEN.sel = null; if (ps) drawStickers(ps); }
+  $("#penbtn").classList.toggle("on", on); $("#penbtn").title = on ? "펜 끄기 (글자 입력)" : "펜으로 쓰기";
+  if (!on && PEN.sel) { const L = PS.get(PEN.sel.pid); PEN.sel = null; drawStickers(L); }
   if (on) document.activeElement?.blur?.();
   tools();
 }
 function tools() {
-  if (!PEN.on) return; const t = PEN.tool, hl = t === "hl";
-  const cols = hl ? COLORS.map(c => c[1]) : (SET.PEN_COLORS || FALLBACK.PEN_COLORS), cur = hl ? PEN.hl : PEN.color, sizes = hl ? [10, 16, 24] : [1.6, 2.4, 3.6], cz = hl ? PEN.hw : PEN.size;
-  $("#tools").innerHTML = `<div class="g">${[["pen", "펜"], ["hl", "형광펜"], ["er", "지우개"], ["sel", "선택"]].map(([k, n]) => `<button data-t="${k}" class="${t === k ? "on" : ""}">${n}</button>`).join("")}</div>`
-    + (t === "pen" || hl ? `<div class="g">${cols.map(c => `<button data-c="${esc(c)}" class="${c === cur ? "on" : ""}" aria-label="색"><span class="dot" style="background:${esc(c)}"></span></button>`).join("")}</div>
-      <div class="g">${sizes.map(z => { const px = hl ? z * 0.8 : z * 3.2; return `<button data-z="${z}" class="${z === cz ? "on" : ""}" aria-label="굵기"><span class="sz" style="width:${px}px;height:${px}px;background:${hl ? esc(cur) : "#2f3431"}"></span></button>`; }).join("")}</div>` : "")
-    + (t === "er" ? `<div class="g"><span style="font-size:12px;color:var(--mute);padding:0 4px">톡: 할 일·블록 지우기</span><button data-t2="clr">이 페이지 손글씨 모두 지우기</button></div>` : "")
-    + `<div class="g"><button data-t2="img">사진·스티커</button><button data-t2="undo" aria-label="되돌리기">↶</button><button data-t2="finger" class="${PEN.finger ? "on" : ""}">손가락 필기</button><button data-t2="done">완료</button></div>`;
+  const dock = $("#dock"), fl = $("#float"); dock.innerHTML = ""; fl.innerHTML = ""; fl.classList.remove("on"); closePop();
+  document.body.classList.toggle("docked", PEN.on && PEN.dock);
+  if (!PEN.on) return;
+  const t = PEN.tool, hl = t === "hl", pal = hl ? COLORS.map(c => c[1]) : (SET.PEN_COLORS || FALLBACK.PEN_COLORS), cur = hl ? PEN.hl : PEN.color, sz = hl ? PEN.hw : PEN.size;
+  const tb = (k, n) => `<button class="tb ${t === k ? "on" : ""}" data-t="${k}" title="${n}" aria-label="${n}">${IC[k]}</button>`;
+  const ab = (k, n, on) => `<button class="tb ${on ? "on" : ""}" data-t2="${k}" title="${n}" aria-label="${n}">${IC[k]}</button>`;
+  const dot = hl ? `<i style="background:${esc(cur)};width:18px;height:9px;border-radius:3px"></i>` : `<i style="background:${esc(cur)};width:${Math.round(sz * 3.4)}px;height:${Math.round(sz * 3.4)}px;border-radius:50%"></i>`;
+  const html = (PEN.dock ? "" : `<span class="grip" title="끌어서 옮기기">${IC.grip}</span>`)
+    + `<div class="tg">${tb("pen", "펜")}${tb("hl", "형광펜")}${tb("er", "지우개")}${tb("sel", "선택 · 스티커 옮기기")}</div>`
+    + (t === "pen" || hl ? `<div class="tg"><button class="tb cdot" data-pop="1" title="색 · 굵기" aria-label="색 · 굵기">${dot}</button>${pal.slice(0, 4).map(c => `<button class="qc ${c === cur ? "on" : ""}" data-c="${esc(c)}" aria-label="색"><i style="background:${esc(c)}"></i></button>`).join("")}</div>`
+      : t === "er" ? `<div class="tg"><button class="tt" data-t2="clr">페이지 전체 지우기</button></div>` : `<div class="tg"><button class="tt" data-t2="img">사진 · 스티커 넣기</button></div>`)
+    + `<div class="tg">${ab("undo", "되돌리기")}${ab("redo", "다시 하기")}${t === "sel" ? "" : ab("img", "사진 · 스티커")}${ab("finger", "손가락으로 쓰기", PEN.finger)}</div>`
+    + `<div class="tg">${PEN.dock ? ab("detach", "도구 막대 떼어 내기") : ab("dock", "위쪽 막대에 붙이기")}${ab("done", "펜 끄기")}</div>`;
+  if (PEN.dock) dock.innerHTML = html; else { fl.innerHTML = html; fl.classList.add("on"); placeFloat(); }
 }
-$("#tools").addEventListener("click", e => {
+function placeFloat() {
+  const fl = $("#float"); if (!fl.classList.contains("on")) return;
+  const w = fl.offsetWidth, h = fl.offsetHeight, x = PEN.fx ?? (innerWidth - w) / 2, y = PEN.fy ?? innerHeight - h - 24;
+  fl.style.left = Math.max(6, Math.min(innerWidth - w - 6, x)) + "px"; fl.style.top = Math.max(6, Math.min(innerHeight - h - 6, y)) + "px";
+}
+function closePop() { $("#pop")?.remove(); }
+function openPop(anchor) {
+  closePop(); const hl = PEN.tool === "hl", pal = hl ? COLORS : (SET.PEN_COLORS || FALLBACK.PEN_COLORS).map(c => ["", c]), cur = hl ? PEN.hl : PEN.color, sizes = hl ? [10, 16, 24] : [1.6, 2.4, 3.6], cz = hl ? PEN.hw : PEN.size;
+  const p = document.createElement("div"); p.id = "pop";
+  p.innerHTML = `<div class="pr">${pal.map(([n, c]) => `<button class="qc big ${c === cur ? "on" : ""}" data-c="${esc(c)}" title="${esc(n)}"><i style="background:${esc(c)}"></i></button>`).join("")}</div>
+    <div class="pr">${sizes.map(z => `<button class="sz ${z === cz ? "on" : ""}" data-z="${z}"><i style="background:${hl ? esc(cur) : "#2f3431"};width:${hl ? 26 : z * 4}px;height:${hl ? z * 0.7 : z * 4}px;border-radius:${hl ? "3px" : "50%"}"></i></button>`).join("")}</div>`;
+  document.body.append(p); const r = anchor.getBoundingClientRect();
+  p.style.left = Math.max(8, Math.min(innerWidth - p.offsetWidth - 8, r.left + r.width / 2 - p.offsetWidth / 2)) + "px";
+  p.style.top = (r.bottom + 8 + p.offsetHeight > innerHeight ? r.top - p.offsetHeight - 8 : r.bottom + 8) + "px";
+}
+function toolClick(e) {
   const b = e.target.closest("button"); if (!b) return;
-  if (b.dataset.t) { PEN.tool = b.dataset.t; document.body.classList.toggle("sel", PEN.tool === "sel"); if (PEN.tool !== "sel" && PEN.sel) { const ps = PS.get(PEN.sel.pid); PEN.sel = null; if (ps) drawStickers(ps); } }
+  if (b.dataset.pop) { if ($("#pop")) closePop(); else openPop(b); return; }
+  if (b.dataset.t) { const was = PEN.tool === b.dataset.t; PEN.tool = b.dataset.t; document.body.classList.toggle("sel", PEN.tool === "sel");
+    if (PEN.tool !== "sel" && PEN.sel) { const L = PS.get(PEN.sel.pid); PEN.sel = null; drawStickers(L); }
+    if (was && (PEN.tool === "pen" || PEN.tool === "hl")) { saveUI(); tools(); openPop(document.querySelector(".cdot")); return; } }
   else if (b.dataset.c) { if (PEN.tool === "hl") PEN.hl = b.dataset.c; else PEN.color = b.dataset.c; }
   else if (b.dataset.z) { if (PEN.tool === "hl") PEN.hw = +b.dataset.z; else PEN.size = +b.dataset.z; }
   else if (b.dataset.t2 === "done") { setPen(false); return; }
   else if (b.dataset.t2 === "finger") PEN.finger = !PEN.finger;
-  else if (b.dataset.t2 === "undo") { const pid = PEN.last, st = UNDO[pid]; if (!pid || !st || !st.length) { toast("되돌릴 필기가 없어요"); return; } const o = JSON.parse(st.pop()), d = inkOf(pid, true); d.s = o.s; d.st = o.st; touch("ink-" + pid); const ps = PS.get(pid); if (ps) { redraw(ps); drawStickers(ps); } }
-  else if (b.dataset.t2 === "img") addSticker();
-  else if (b.dataset.t2 === "clr") { const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest?.(".paper") || document.querySelector(".paper"); if (!el) return; const pid = el.dataset.pid, d = inkOf(pid, true);
-    if (!d.s.length && !d.st.length) { toast("이 페이지에는 손글씨가 없어요."); return; }
-    const D = dialog(`<h3>Erase<small>이 페이지 손글씨 모두 지우기</small></h3><p class="hint">화면 가운데 페이지의 손글씨·형광펜·스티커를 모두 지워요. 지운 뒤 ↶로 되돌릴 수 있어요.</p><div class="btns"><button class="btn d" id="eok">모두 지우기</button><button class="btn" data-x>취소</button></div>`);
-    D.q("#eok").onclick = () => { pushUndo(pid); d.s = []; d.st = []; touch("ink-" + pid); const ps = PS.get(pid); if (ps) { redraw(ps); drawStickers(ps); } D.close(); }; }
+  else if (b.dataset.t2 === "undo") { undo(); return; }
+  else if (b.dataset.t2 === "redo") { redo(); return; }
+  else if (b.dataset.t2 === "img") { addSticker(); return; }
+  else if (b.dataset.t2 === "detach") { PEN.dock = false; }
+  else if (b.dataset.t2 === "dock") { PEN.dock = true; }
+  else if (b.dataset.t2 === "clr") { clearPage(); return; }
   saveUI(); tools();
+}
+$("#dock").addEventListener("click", toolClick); $("#float").addEventListener("click", toolClick);
+document.addEventListener("click", e => { const p = $("#pop"); if (!p) return; if (p.contains(e.target)) { toolClick(e); return; } if (!document.contains(e.target) || e.target.closest("#dock,#float,[data-pop]")) return; closePop(); });
+$("#float").addEventListener("pointerdown", e => {
+  if (!e.target.closest(".grip")) return; e.preventDefault(); const fl = $("#float"), r = fl.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top;
+  const mv = ev => { PEN.fx = ev.clientX - ox; PEN.fy = ev.clientY - oy; placeFloat(); };
+  const up = () => { window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up); saveUI(); };
+  window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
 });
+function centerPaper() { return document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest?.(".paper") || document.querySelector(".paper"); }
+function clearPage() {
+  const el = centerPaper(); if (!el) return; const ids = [...LY.values()].filter(L => L.p === el).map(L => L.id).filter(id => { const d = S.docs[id]; return d && ((d.s || []).length || (d.st || []).length); });
+  if (!ids.length) { toast("이 페이지에는 손글씨가 없어요."); return; }
+  const D = dialog(`<h3>Erase<small>이 페이지 손글씨 모두 지우기</small></h3><p class="hint">화면 가운데 페이지의 손글씨 · 형광펜 · 스티커를 모두 지워요. 주간 페이지라면 그 요일들의 하루 칸 필기도 함께 지워져요. 지운 뒤 되돌리기로 복구할 수 있어요.</p><div class="btns"><button class="btn d" id="eok">모두 지우기</button><button class="btn" data-x>취소</button></div>`);
+  D.q("#eok").onclick = () => { pushUndo(ids); for (const id of ids) { const d = doc(id, true); d.s = []; d.st = []; touch(id); const L = LY.get(id); redraw(L); drawStickers(L); } D.close(); };
+}
 function addSticker() {
-  const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest?.(".paper") || document.querySelector(".paper"); if (!el) return;
-  const ps = PS.get(el.dataset.pid);
+  const el = centerPaper(); if (!el) return; const L = PS.get(el.dataset.pid);
   pickImage(async f => {
-    const o = await readImage(f, 700), id = newImg(o), r = el.getBoundingClientRect();
-    const cx = Math.min(Math.max((innerWidth / 2 - r.left) * PW / r.width, 150), PW - 150), cy = Math.min(Math.max((innerHeight / 2 - r.top) * PH / r.height, 150), PH - 150);
+    const o = await readImage(f, 700), id = newImg(o), r = el.getBoundingClientRect(), sc = L.w / r.width;
+    const cx = Math.min(Math.max((innerWidth / 2 - r.left) * sc, 150), L.w - 150), cy = Math.min(Math.max((innerHeight / 2 - r.top) * sc, 150), L.h - 150);
     const w = 240, h = Math.round(240 * o.h / o.w), sid = nid();
-    pushUndo(ps.pid); inkOf(ps.pid, true).st.push({ id: sid, img: id, x: r1(cx - w / 2), y: r1(cy - h / 2), w, h }); touch("ink-" + ps.pid);
-    PEN.tool = "sel"; PEN.sel = { pid: ps.pid, id: sid }; setPen(true); drawStickers(ps);
+    pushUndo([L.id]); const d = doc(L.id, true); d.st = d.st || []; d.st.push({ id: sid, img: id, x: r1(cx - w / 2), y: r1(cy - h / 2), w, h }); touch(L.id);
+    PEN.tool = "sel"; PEN.sel = { pid: L.pid, id: sid }; setPen(true); drawStickers(L);
     toast("붙였어요. 끌어서 옮기고 ↘로 크기를 바꿔요.");
   });
 }
-function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy; let t = L ? ((px - ax) * dx + (py - ay) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); }
-function eraseAt(ps, x, y, px, py) {
-  const d = inkOf(ps.pid, true), before = d.s.length, ex0 = px ?? x, ey0 = py ?? y;
-  d.s = d.s.filter(st => { const p = st.p, rr = 14 + (st.h ? st.w / 2 : st.w);
-    if (p.length === 3) return segDist(p[0], p[1], ex0, ey0, x, y) > rr;
+function segDist(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy; let t = l ? ((px - ax) * dx + (py - ay) * dy) / l : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(px - ax - t * dx, py - ay - t * dy); }
+function eraseAt(L, x, y, px, py) {
+  const d = S.docs[L.id]; if (!d || !(d.s || []).length) return false; const before = d.s.length, r0 = 14 / L.z;
+  d.s = d.s.filter(st => { const p = st.p, rr = r0 + (st.h ? st.w / 2 : st.w);
+    if (p.length === 3) return segDist(p[0], p[1], px, py, x, y) > rr;
     for (let i = 3; i < p.length; i += 3) { const ax = p[i - 3], ay = p[i - 2], bx = p[i], by = p[i + 1];
-      if (segDist(x, y, ax, ay, bx, by) <= rr || segDist(ex0, ey0, ax, ay, bx, by) <= rr || segDist((x + ex0) / 2, (y + ey0) / 2, ax, ay, bx, by) <= rr) return false; }
+      if (segDist(x, y, ax, ay, bx, by) <= rr || segDist(px, py, ax, ay, bx, by) <= rr || segDist((x + px) / 2, (y + py) / 2, ax, ay, bx, by) <= rr) return false; }
     return true; });
-  if (d.s.length !== before) { redraw(ps); return true; } return false;
+  if (d.s.length !== before) { redraw(L); return true; } return false;
 }
-function liveDraw() { if (!ACT || ACT.type !== "draw") return; const x = ACT.ps.live.getContext("2d"); x.clearRect(0, 0, PW, PH); drawStroke(x, ACT.st); ACT.raf = 0; }
+function eraseStep(ev) {
+  const a = ACT; for (const L of a.layers) { const [x, y] = toLocal(ev, L), pv = a.last[L.id] || [x, y]; if (eraseAt(L, x, y, pv[0], pv[1])) a.ch = true; a.last[L.id] = [x, y]; }
+}
+function liveDraw() { if (!ACT || ACT.type !== "draw") return; const L = ACT.L, x = L.live.getContext("2d"); x.clearRect(0, 0, L.w, L.h); drawStroke(x, ACT.st); ACT.raf = 0; }
 /* 첫 버전에서 그림 한 장으로 저장된 손글씨 메모: 지우개가 지나가면 통째로 지우고 되돌리기 제공 */
 function eraseOld(e) {
   const a = ACT; if (!a || !a.old || !a.oi) return; const r = a.old;
@@ -722,66 +864,67 @@ function eraseOld(e) {
   const prev = d.png; d.png = ""; touch(id); a.oi.remove(); a.old = null; a.ch = true;
   toast("예전 손글씨 메모를 지웠어요.", () => { S.docs[id].png = prev; touch(id); render(true); });
 }
+function underPen(cx, cy) { document.body.classList.remove("pen"); const el = document.elementFromPoint(cx, cy); document.body.classList.add("pen"); return el; }
 function eraseTyped(cx, cy) {
-  document.body.classList.remove("pen"); const el = document.elementFromPoint(cx, cy); document.body.classList.add("pen");
-  if (!el) return;
+  const el = underPen(cx, cy); if (!el) return;
   const row = el.closest(".td:not(.new)"); if (row) { delItem(row.dataset.k, "todos", row.dataset.id); return; }
   const blk = el.closest(".blk[data-b]"); if (blk) { delItem(blk.closest("[data-lane]").dataset.k, blk.dataset.kind, blk.dataset.b); return; }
   const hl = el.closest(".hlr input"); if (hl && hl.dataset.b) { const [id, path] = hl.dataset.b.split("|"), old = getPath(doc(id), path); if (!old) return; setPath(doc(id, true), path, ""); touch(id); render(true); toast("하이라이트를 지웠어요.", () => { setPath(doc(id, true), path, old); touch(id); render(true); }); }
 }
 function tapThrough(cx, cy) {
-  document.body.classList.remove("pen");
-  const el = document.elementFromPoint(cx, cy);
-  document.body.classList.add("pen");
-  if (!el) return;
+  const el = underPen(cx, cy); if (!el) return;
   if (el.matches("input:not([type=checkbox]),textarea,select")) { el.focus(); return; }
   el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+}
+function begin(e, paper) {
+  const page = PS.get(paper.dataset.pid); if (!page) return;
+  try { page.base.setPointerCapture(e.pointerId); } catch (err) {}
+  const L = layerAt(paper, e.clientX, e.clientY) || page, side = e.pointerType === "pen" && ((e.buttons & 32) || (e.buttons & 2));
+  if (PEN.tool === "er" || side) {
+    const layers = L === page ? [page] : [L, page]; pushUndo(layers.map(x => x.id)); const oi = paper.querySelector("img.oldink");
+    ACT = { type: "er", layers, id: e.pointerId, ch: false, last: {}, sx: e.clientX, sy: e.clientY, t: Date.now(), old: oi ? oi.getBoundingClientRect() : null, oi };
+    eraseStep(e); eraseOld(e); return;
+  }
+  const hl = PEN.tool === "hl", [x, y] = toLocal(e, L), pr = e.pointerType === "pen" ? Math.round(Math.min(1, e.pressure || 0.5) * 9) : 5;
+  ACT = { type: "draw", L, t0: Date.now(), id: e.pointerId, pen: e.pointerType === "pen", st: { c: hl ? PEN.hl : PEN.color, w: r1((hl ? PEN.hw : PEN.size) / L.z), h: hl ? 1 : 0, p: [r1(x), r1(y), pr] } };
+  liveDraw();
 }
 document.addEventListener("pointerdown", e => {
   const paper = e.target.closest?.(".paper"); if (!paper) return;
   if (!PEN.on) {
-    if (e.pointerType === "pen" && SET.AUTO_PEN !== false) { e.preventDefault(); PEN.penSeen = true; if (PEN.tool === "sel") PEN.tool = "pen"; setPen(true); }
+    if (e.pointerType === "pen" && SET.AUTO_PEN !== false && !e.target.closest("button,a,input,select,textarea,.blk,[data-a],[data-rc]")) { e.preventDefault(); PEN.penSeen = true; if (PEN.tool === "sel") PEN.tool = "pen"; setPen(true); begin(e, paper); }
     return;
   }
-  const ps = PS.get(paper.dataset.pid); if (!ps) return;
+  const page = PS.get(paper.dataset.pid); if (!page) return;
   if (PEN.tool === "sel") {
     const h = e.target.dataset.h, img = e.target.closest("img[data-sid]");
     if (h || img) {
-      e.preventDefault(); const d = inkOf(ps.pid, true);
-      if (h === "del") { pushUndo(ps.pid); d.st = d.st.filter(o => o.id !== PEN.sel.id); PEN.sel = null; touch("ink-" + ps.pid); drawStickers(ps); return; }
+      e.preventDefault(); const d = doc(page.id, true);
+      if (h === "del") { pushUndo([page.id]); d.st = d.st.filter(o => o.id !== PEN.sel.id); PEN.sel = null; touch(page.id); drawStickers(page); return; }
       const sid = h === "rs" ? PEN.sel.id : img.dataset.sid, o = d.st.find(z => z.id === sid); if (!o) return;
-      pushUndo(ps.pid); PEN.sel = { pid: ps.pid, id: sid }; drawStickers(ps);
-      ACT = { type: h === "rs" ? "rs" : "drag", ps, o, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, ow: o.w, oh: o.h }; return;
+      pushUndo([page.id]); PEN.sel = { pid: page.pid, id: sid }; drawStickers(page);
+      ACT = { type: h === "rs" ? "rs" : "drag", L: page, o, id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, ow: o.w, oh: o.h }; return;
     }
-    if (PEN.sel) { const old = PS.get(PEN.sel.pid); PEN.sel = null; if (old) drawStickers(old); }
+    if (PEN.sel) { const old = PS.get(PEN.sel.pid); PEN.sel = null; drawStickers(old); }
     return;
   }
   if (!e.target.matches("canvas.ink")) return;
-  e.preventDefault();
+  e.preventDefault(); closePop();
   if (e.pointerType === "pen") PEN.penSeen = true;
   if (e.pointerType === "touch" && (!PEN.finger || PEN.penSeen)) { ACT = { type: "pan", id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: Date.now() }; return; }
-  try { e.target.setPointerCapture(e.pointerId); } catch (err) {}
-  const [x, y] = toPaper(e, ps.base);
-  const side = e.pointerType === "pen" && ((e.buttons & 32) || (e.buttons & 2));
-  if (PEN.tool === "er" || side) { pushUndo(ps.pid); const oi = ps.p.querySelector("img.oldink");
-    ACT = { type: "er", ps, id: e.pointerId, ch: eraseAt(ps, x, y), lx: x, ly: y, sx: e.clientX, sy: e.clientY, t: Date.now(), old: oi ? oi.getBoundingClientRect() : null, oi };
-    eraseOld(e); return; }
-  const hl = PEN.tool === "hl", pr = e.pointerType === "pen" ? Math.round(Math.min(1, e.pressure || 0.5) * 9) : 5;
-  ACT = { type: "draw", ps, t0: Date.now(), id: e.pointerId, st: { c: hl ? PEN.hl : PEN.color, w: hl ? PEN.hw : PEN.size, h: hl ? 1 : 0, p: [r1(x), r1(y), pr] }, pen: e.pointerType === "pen" };
-  liveDraw();
+  begin(e, paper);
 }, { passive: false });
 window.addEventListener("pointermove", e => {
   if (!ACT || e.pointerId !== ACT.id) return; e.preventDefault();
   if (ACT.type === "pan") { window.scrollBy(0, ACT.y - e.clientY); $("#app").scrollLeft += ACT.x - e.clientX; ACT.x = e.clientX; ACT.y = e.clientY; return; }
-  if (ACT.type === "drag" || ACT.type === "rs") { const sc = PW / ACT.ps.base.getBoundingClientRect().width, dx = (e.clientX - ACT.sx) * sc, dy = (e.clientY - ACT.sy) * sc, o = ACT.o;
+  if (ACT.type === "drag" || ACT.type === "rs") { const sc = ACT.L.w / ACT.L.base.getBoundingClientRect().width, dx = (e.clientX - ACT.sx) * sc, dy = (e.clientY - ACT.sy) * sc, o = ACT.o;
     if (ACT.type === "drag") { o.x = r1(ACT.ox + dx); o.y = r1(ACT.oy + dy); } else { const w = Math.max(40, ACT.ow + dx); o.w = r1(w); o.h = r1(w * ACT.oh / ACT.ow); }
-    drawStickers(ACT.ps); return; }
+    drawStickers(ACT.L); return; }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ce of (evs.length ? evs : [e])) {
-    const [x, y] = toPaper(ce, ACT.ps.base);
-    if (ACT.type === "er") { ACT.ch = eraseAt(ACT.ps, x, y, ACT.lx, ACT.ly) || ACT.ch; ACT.lx = x; ACT.ly = y; eraseOld(ce); continue; }
-    const p = ACT.st.p, lx = p[p.length - 3], ly = p[p.length - 2];
-    if (Math.hypot(x - lx, y - ly) < 1.2) continue;
+    if (ACT.type === "er") { eraseStep(ce); eraseOld(ce); continue; }
+    const [x, y] = toLocal(ce, ACT.L), p = ACT.st.p;
+    if (Math.hypot(x - p[p.length - 3], y - p[p.length - 2]) < 1.2 / ACT.L.z) continue;
     p.push(r1(x), r1(y), ACT.pen ? Math.round(Math.min(1, ce.pressure || 0.5) * 9) : 5);
   }
   if (ACT.type === "draw" && !ACT.raf) ACT.raf = requestAnimationFrame(liveDraw);
@@ -789,19 +932,23 @@ window.addEventListener("pointermove", e => {
 function endAct(e) {
   if (!ACT || e.pointerId !== ACT.id) return; const a = ACT; ACT = null;
   if (a.type === "pan") { if (e.type === "pointerup" && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 8 && Date.now() - a.t < 450) tapThrough(e.clientX, e.clientY); return; }
-  if (a.type === "drag" || a.type === "rs") { touch("ink-" + a.ps.pid); return; }
-  if (a.type === "er") { if (a.ch) { touch("ink-" + a.ps.pid); return; } UNDO[a.ps.pid]?.pop();
+  if (a.type === "drag" || a.type === "rs") { touch(a.L.id); return; }
+  if (a.type === "er") {
+    if (a.ch) { a.layers.forEach(L => { if (S.docs[L.id]) touch(L.id); }); return; }
+    UNDO.pop();
     if (e.type === "pointerup" && Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 10 && Date.now() - a.t < 500) eraseTyped(e.clientX, e.clientY);
-    return; }
+    return;
+  }
   if (a.raf) cancelAnimationFrame(a.raf);
-  a.ps.live.getContext("2d").clearRect(0, 0, PW, PH);
+  a.L.live.getContext("2d").clearRect(0, 0, a.L.w, a.L.h);
   if (e.type === "pointerup" && a.st.p.length <= 6 && Date.now() - a.t0 < 350) {
-    document.body.classList.remove("pen"); const el = document.elementFromPoint(e.clientX, e.clientY); document.body.classList.add("pen");
+    const el = underPen(e.clientX, e.clientY);
     if (el && el.closest(".blk,button,a,select,input[type=checkbox],.hc")) { tapThrough(e.clientX, e.clientY); return; }
   }
-  pushUndo(a.ps.pid); inkOf(a.ps.pid, true).s.push(a.st); touch("ink-" + a.ps.pid); redraw(a.ps);
+  pushUndo([a.L.id]); const d = doc(a.L.id, true); d.s = d.s || []; d.s.push(a.st); touch(a.L.id); redraw(a.L);
 }
 window.addEventListener("pointerup", endAct); window.addEventListener("pointercancel", endAct);
+
 
 /* =================================================================
    7. 입력 처리
@@ -899,6 +1046,7 @@ document.querySelector(".bar").addEventListener("click", e => {
   if (a === "prev") step(-1); else if (a === "next") step(1);
   else if (a === "today") { S.date = today(); render(); }
   else if (a === "backup") backupDlg();
+  else if (a === "menu") { if (document.body.classList.contains("drawer-open")) closeDrawer(); else openDrawer(); }
   else if (a === "view") { const v = b.dataset.v; if (v === "month") S.date = S.date.slice(0, 7) + "-" + (S.date.slice(0, 7) === today().slice(0, 7) ? today().slice(8) : "01"); go(v, true); }
   else if (a === "pen") { if (PEN.tool === "sel" && !PEN.on) PEN.tool = "pen"; setPen(!PEN.on); }
   else if (a === "acct") { if (!CLIENT_ID) toast("config.js에 구글 클라이언트 ID를 넣으면 드라이브 저장과 캘린더 바로 등록이 켜져요."); else if (!live()) login(); else sync(); }
